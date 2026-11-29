@@ -28,7 +28,6 @@ import os
 import sys
 import time
 
-import cv2
 import numba as nb
 import numpy as np
 
