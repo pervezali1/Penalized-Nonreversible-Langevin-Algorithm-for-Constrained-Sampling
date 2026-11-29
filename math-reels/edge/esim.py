@@ -38,8 +38,11 @@ STEPS = 500
 MAXV = 1e6
 HALF0 = 4.5              # half-width of the first view, in decades (log10 of the step size)
 VIEW0 = (1.5, 1.5)       # centre of the first view: eta1 = eta2 = 10^1.5; the first view spans 10^-3 .. 10^6
-PATH_LEVELS, PATH_N = 20, 256
-N_KEY = 16               # keyframes 0..15, keyframe k spans HALF0 / 2^k either side of the zoom target
+# Where to zoom: found by following the edge inwards from the first view, one halving at a time, each time
+# re-centring on the stretch of edge with the most edge around it, until it winds into a spiral (a choice of where to
+# look; every pixel on screen is still its own training run).
+TARGET = (1.5193386934697628, 1.2134634666144848)
+N_KEY = 15               # keyframes 0..14, keyframe k spans HALF0 / 2^k either side of the zoom target
 KEY_N = 2160             # keyframe resolution (twice the 1080-pixel map on screen)
 
 
@@ -89,7 +92,7 @@ def train_fast(c0, V0, xx, y, eta1, eta2, steps):
         for j in range(w):
             gz = g * V[j] * (1.0 - h[j] * h[j]) * r2 / sw
             V[j] -= eta2 * g * h[j]
-            c[j] -= eta1 * xx * gz / sw
+            c[j] -= eta1 * xx * gz
     m = 0.0
     for k in range(20):
         m += last[k]
@@ -135,8 +138,8 @@ def train_trace(c0, V0, xx, y, eta1, eta2, steps):
         for j in range(w):
             gz = g * V[j] * (1.0 - h[j] * h[j]) * r2 / sw
             V[j] -= eta2 * g * h[j]
-            c[j] -= eta1 * xx * gz / sw
-            q[j] += eta1 * gz / sw
+            c[j] -= eta1 * xx * gz
+            q[j] += eta1 * gz
         Vh[t + 1] = V
         qh[t + 1] = q
     return losses[:n], outs[:n], Vh[:min(n + 1, steps + 1)], qh[:min(n + 1, steps + 1)]
@@ -186,25 +189,6 @@ def edges(o):
     return e
 
 
-def find_target(c0, V0, xx, y):
-    """Follow the edge inwards: at each level, recentre on the edge pixel with the most edge around it (near the
-    centre), then halve the view. Deterministic."""
-    cx, cy, half = VIEW0[0], VIEW0[1], HALF0
-    n = PATH_N
-    yy, xg = np.mgrid[0:n, 0:n]
-    r = np.hypot(yy - n / 2, xg - n / 2)
-    for _ in range(PATH_LEVELS):
-        o = lr_map(c0, V0, xx, y, cx, cy, half, n, STEPS)
-        e = edges(o)
-        dens = cv2.boxFilter(e.astype(np.float32), -1, (n // 6, n // 6))
-        score = np.where(e & (r < n * 0.22), dens - 0.0005 * r, -1)
-        i, j = np.unravel_index(np.argmax(score), score.shape)
-        cx = cx - half + 2 * half * (j + 0.5) / n
-        cy = cy + half - 2 * half * (i + 0.5) / n
-        half /= 2
-    return cx, cy
-
-
 def box_dimension(o):
     """Box-counting dimension of the edge in one image: slope of log(boxes touching the edge) vs log(1 / box size)."""
     e = edges(o)
@@ -230,19 +214,21 @@ def main(work):
     t0 = time.time()
     W1, W2, x, y = setup()
     c0, xx = x @ W1, float(x @ x)
-    # the fast trainer against the 272-weight one, on a spread of step sizes
+    # the fast trainer against the 272-weight one: the same losses step by step (to rounding), at 200 step-size pairs
     rng = np.random.default_rng(7)
-    agree = 0
-    for _ in range(40):
+    worst, agree = 0.0, 0
+    for _ in range(200):
         l1, l2 = rng.uniform(-3, 6, 2)
-        losses, _, _ = train_full(W1, W2, x, y, 10 ** l1, 10 ** l2)
-        v = np.minimum(losses / losses[0], MAXV)
-        full_learned = len(losses) == STEPS and v[-20:].mean() < 1
-        agree += full_learned == (train_fast(c0, W2, xx, y, 10 ** l1, 10 ** l2, STEPS) < 0)
-    print(f"fast vs full trainer: {agree}/40 verdicts agree", flush=True)
-    assert agree >= 39
-    cx, cy = find_target(c0, W2, xx, y)
-    print(f"zoom target log10 eta1 = {cx!r}, log10 eta2 = {cy!r}  ({time.time() - t0:.0f}s)", flush=True)
+        lf = train_full(W1, W2, x, y, 10 ** l1, 10 ** l2)[0]
+        lt = train_trace(c0, W2, xx, y, 10 ** l1, 10 ** l2, STEPS)[0]
+        n = min(len(lf), len(lt), 8)
+        worst = max(worst, float(np.max(np.abs(lf[:n] - lt[:n]) / np.maximum(np.abs(lf[:n]), 1e-300))))
+        v = np.minimum(lf / lf[0], MAXV)
+        agree += (len(lf) == STEPS and v[-20:].mean() < 1) == (train_fast(c0, W2, xx, y, 10 ** l1, 10 ** l2, STEPS) < 0)
+    print(f"fast vs full trainer: largest relative loss difference over 8 steps {worst:.2e}; "
+          f"{agree}/200 verdicts agree after 500 steps", flush=True)
+    assert worst < 1e-6
+    cx, cy = TARGET
     dims, blew = [], []
     for k in range(N_KEY):
         p = f"{work}/key_{k:02d}.npy"
@@ -300,7 +286,7 @@ def main(work):
         width=WIDTH, weights=WIDTH * WIDTH + WIDTH, seed=SEED, steps=STEPS, y=y, x_norm2=xx,
         first_loss=float(A["losses"][0]),
         view0_centre=VIEW0, half0=HALF0, key_n=KEY_N, n_key=N_KEY, target=[cx, cy],
-        runs_in_keyframes=keyed, runs_in_path=PATH_LEVELS * PATH_N ** 2,
+        runs_in_keyframes=keyed,
         blew_up_share=blew, edge_dimension=dims, edge_dimension_median=float(np.median(dims[1:])),
         demo_eta2=10 ** l2, demo_log_eta2=l2,
         demo_A=dict(log_eta1=la, eta1=10 ** la, final_loss=float(A["losses"][-1]), min_loss=float(A["losses"].min()),

@@ -75,7 +75,7 @@ def colorize(o):
     brighter the longer it held on. Both sides light up next to the edge, where training struggles."""
     out = np.zeros(o.shape + (3,), np.float32)
     for mask, val, cols, knee in ((o < 0, -o, ("#102A6E", BLUE, "#D2F2FF"), 0.62),
-                                  (o > 0, o, ("#7A1222", RED, AMBER), 0.62)):
+                                  (o > 0, o, ("#7A1222", RED, "#FF8A4A"), 0.62)):
         s = np.log10(np.maximum(val[mask], 1.0))              # learned: sum of loss ratios; blew up: ~ steps it lasted
         u = np.clip(s / 2.7, 0, 1) ** 0.5
         c0, c1, c2 = (np.array(srgb_to_linear(rgb(c)), np.float32) for c in cols)
