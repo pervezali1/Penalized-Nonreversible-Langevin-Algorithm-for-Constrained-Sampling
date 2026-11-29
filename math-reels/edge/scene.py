@@ -71,21 +71,16 @@ def step_of(te):
 
 
 def colorize(o):
-    """Scores -> sRGB uint8. Learned (score < 0): blue, brighter the slower it learned; blew up: red to amber, brighter
-    the longer it held on. Both sides glow next to the edge, where training struggles."""
+    """Scores -> sRGB uint8. Learned (score < 0): blue, brighter the longer it took to learn; blew up: red to amber,
+    brighter the longer it held on. Both sides light up next to the edge, where training struggles."""
     out = np.zeros(o.shape + (3,), np.float32)
-    lrn = o < 0
-    s = np.log10(np.maximum(-o[lrn], 1.0))                    # sum of loss ratios: 1 (instant) .. 500+ (struggled)
-    u = np.clip((s - 0.3) / 2.6, 0, 1) ** 1.6
-    c0, c1, c2 = (np.array(srgb_to_linear(rgb(c)), np.float32) for c in ("#16378C", BLUE, "#C8F0FF"))
-    col = np.where(u[:, None] < 0.75, c0 + (c1 - c0) * (u[:, None] / 0.75), c1 + (c2 - c1) * ((u[:, None] - 0.75) / 0.25))
-    out[lrn] = col
-    d = ~lrn
-    s = np.log10(np.maximum(o[d], 1.0))                       # steps it lasted (roughly): 1 .. 500
-    u = np.clip((s - 0.15) / 2.55, 0, 1) ** 1.4
-    c0, c1, c2 = (np.array(srgb_to_linear(rgb(c)), np.float32) for c in ("#8A1626", RED, AMBER))
-    col = np.where(u[:, None] < 0.7, c0 + (c1 - c0) * (u[:, None] / 0.7), c1 + (c2 - c1) * ((u[:, None] - 0.7) / 0.3))
-    out[d] = col
+    for mask, val, cols, knee in ((o < 0, -o, ("#102A6E", BLUE, "#D2F2FF"), 0.62),
+                                  (o > 0, o, ("#7A1222", RED, AMBER), 0.62)):
+        s = np.log10(np.maximum(val[mask], 1.0))              # learned: sum of loss ratios; blew up: ~ steps it lasted
+        u = np.clip(s / 2.7, 0, 1) ** 0.5
+        c0, c1, c2 = (np.array(srgb_to_linear(rgb(c)), np.float32) for c in cols)
+        uu = u[:, None]
+        out[mask] = np.where(uu < knee, c0 + (c1 - c0) * (uu / knee), c1 + (c2 - c1) * ((uu - knee) / (1 - knee)))
     return (linear_to_srgb(out) * 255 + 0.5).astype(np.uint8)
 
 
