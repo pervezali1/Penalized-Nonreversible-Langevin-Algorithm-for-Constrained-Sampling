@@ -109,6 +109,8 @@ def render(work, out_wav, events_json=None):
     lossA, lossB = d["lossA"], d["lossB"]
     L0 = float(lossA[0])
     kB = int(meta["demo_B"]["blew_up_step"])
+    close = np.abs(d["outA"] - float(d["y"])) < 1e-4
+    kA = int(len(close) - np.argmin(close[::-1])) if not close.all() else 0
     rng = np.random.default_rng(73)
     mix = np.zeros((NS, 2))
     bell = A.bell_e6()
@@ -197,14 +199,16 @@ def render(work, out_wav, events_json=None):
     place(mix, swoosh(rng, 0.6, -20), WIPE[0] - 0.05)
     place(mix, A.chime(), 2.6)
     place(mix, A.chime(), 5.2)
-    place(mix, bell * 1.0, 7.95)
+    place(mix, plink(440.0, db(-18), 0.25, 1.2), time_of_step(kA))     # A settles
+    place(mix, plink(659.3, db(-20), 0.25, 1.2), time_of_step(kA) + 0.1)
+    place(mix, bell * 1.0, 8.8)
     place(mix, A.pluck(130.8, 0.7, 0.0), 10.75)
     place(mix, A.pluck(98.0, 0.6, 0.0), 15.5)
     place(mix, A.chime(), 18.4)
     place(mix, A.impact(rng) * 0.25, 21.4)
-    place(mix, plink(523.3, db(-19), 0.15, 0.8), 24.4)
-    place(mix, plink(784.0, db(-20), 0.15, 0.8), 24.52)
-    place(mix, A.chime(), 27.2)
+    place(mix, plink(523.3, db(-19), 0.15, 0.8), 25.0)
+    place(mix, plink(784.0, db(-20), 0.15, 0.8), 25.12)
+    place(mix, A.chime(), 27.5)
     drone = np.zeros(NS)
     for fr_hz, lev in ((55.0, -29), (82.41, -31)):
         drone += np.sin(np.cumsum(integer_cycles(np.full(NS, 2 * math.pi * fr_hz / SR)))) * db(lev)

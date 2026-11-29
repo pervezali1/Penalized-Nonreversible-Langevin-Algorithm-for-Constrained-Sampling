@@ -1071,6 +1071,22 @@ leaves remainder 1; counting prime squares as half a point each (the fair count,
 | Cover | `primerace/output/cover.png` |
 | Posting kit | [`primerace/POSTING.md`](primerace/POSTING.md) |
 
+## Reel 73 — *Every pixel is an AI. The edge of learning is a fractal.* (gradient descent, dark theme, no narration, 30 s)
+
+The single-training-example setup of Sohl-Dickstein's *The boundary of neural network trainability is fractal* (2024),
+rebuilt from scratch (`edge/esim.py`): a 16-unit tanh network with 272 weights learning one answer (−1.3921) by plain
+gradient descent for 500 steps, w → w − η∇L, with a step size per layer. Two runs with step sizes 0.023% apart
+(η₁ = 33.066514 and 33.058963, η₂ = 16.347951): A settles by step 146, B blows up at step 282. Then the map, one run
+per pixel (η₁ and η₂ from 10⁻³ to 10⁶; blue learned, red blew up), and a zoom to ×12,417 into the edge, which winds
+into spirals and never smooths out. 15 maps of 2,160² runs: 69,984,000 training runs. The fast trainer tracks x·W₁
+(exact for one example) and matches the full 272-weight trainer to 1.6 × 10⁻⁹ step by step.
+
+| Output | Where |
+| --- | --- |
+| Reel | `edge/output/edge_reel.mp4` (30 s, 1080×1920, 60 fps) |
+| Cover | `edge/output/cover.png` |
+| Posting kit | [`edge/POSTING.md`](edge/POSTING.md) |
+
 ### Build (reel 01)
 
 ```bash

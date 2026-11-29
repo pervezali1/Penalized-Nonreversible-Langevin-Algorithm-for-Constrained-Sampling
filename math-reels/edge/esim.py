@@ -248,20 +248,27 @@ def main(work):
     o = np.load(f"{work}/key_{k:02d}.npy")
     half = HALF0 / 2 ** k
     ci = KEY_N // 2                                  # keyframe 14 is centred on the target
+    learned = o < 0
+    k7 = np.ones((7, 7), bool)
+    from scipy.ndimage import binary_erosion
+    solid_l = binary_erosion(learned, k7)            # the pixel and everything within 3 pixels learned
+    solid_b = binary_erosion(~learned, k7)           # ... or all blew up
     best = None
-    for di in range(-300, 301, 6):
+    for di in range(-300, 301, 3):
         i = ci + di
-        row = o[i]
-        for ja in range(KEY_N // 2 - 420, KEY_N // 2 + 421, 6):
-            if row[ja] >= 0 or not solid(o, i, ja, 6):
-                continue
-            for jb in range(ja + 140, min(ja + 420, KEY_N // 2 + 420), 6):
-                if row[jb] <= 0 or not solid(o, i, jb, 6):
-                    continue
-                cost = abs(di) + abs((ja + jb) / 2 - KEY_N / 2) + 0.5 * (jb - ja)
-                if best is None or cost < best[0]:
-                    best = (cost, i, ja, jb)
-                break
+        jl = np.flatnonzero(solid_l[i, ci - 700:ci + 701]) + ci - 700
+        jb = np.flatnonzero(solid_b[i, ci - 700:ci + 701]) + ci - 700
+        if len(jl) == 0 or len(jb) == 0:
+            continue
+        sep = np.abs(jl[:, None] - jb[None, :])
+        ok = (sep >= 380) & (sep <= 640)
+        if not ok.any():
+            continue
+        mid = np.abs((jl[:, None] + jb[None, :]) / 2 - ci)
+        cost = np.where(ok, abs(di) + mid, np.inf)
+        p, q = np.unravel_index(np.argmin(cost), cost.shape)
+        if best is None or cost[p, q] < best[0]:
+            best = (float(cost[p, q]), i, int(jl[p]), int(jb[q]))
     _, i, ja, jb = best
     l2 = cy + half - 2 * half * (i + 0.5) / KEY_N
     la = cx - half + 2 * half * (ja + 0.5) / KEY_N

@@ -74,8 +74,8 @@ def colorize(o):
     """Scores -> sRGB uint8. Learned (score < 0): blue, brighter the longer it took to learn; blew up: red to amber,
     brighter the longer it held on. Both sides light up next to the edge, where training struggles."""
     out = np.zeros(o.shape + (3,), np.float32)
-    for mask, val, cols, knee in ((o < 0, -o, ("#102A6E", BLUE, "#D2F2FF"), 0.62),
-                                  (o > 0, o, ("#7A1222", RED, "#FF8A4A"), 0.62)):
+    for mask, val, cols, knee in ((o < 0, -o, ("#102A6E", BLUE, "#A8D8FF"), 0.8),
+                                  (o > 0, o, ("#7A1222", RED, "#FF7452"), 0.8)):
         s = np.log10(np.maximum(val[mask], 1.0))              # learned: sum of loss ratios; blew up: ~ steps it lasted
         u = np.clip(s / 2.7, 0, 1) ** 0.5
         c0, c1, c2 = (np.array(srgb_to_linear(rgb(c)), np.float32) for c in cols)
@@ -100,7 +100,9 @@ class Scene:
         self.n_key = min(m["n_key"], int(math.floor(Z_END + Z_END_S * (WIPE[1] + 0.1) + 0.5)) + 1)
         self.keys = [colorize(np.load(f"{work}/key_{k:02d}.npy")) for k in range(self.n_key)]
         self.la, self.lb, self.l2 = m["demo_A"]["log_eta1"], m["demo_B"]["log_eta1"], m["demo_log_eta2"]
-        self.pct = 100 * (m["demo_ratio"] - 1)
+        self.pct = 100 * abs(10 ** (self.la - self.lb) - 1)
+        close = np.abs(self.outA - self.yt) < 1e-4                  # A has settled from this step on
+        self.kA = int(len(close) - np.argmin(close[::-1])) if not close.all() else 0
         self.total = self.count(Z_END)
         self.bg = self._background()
         self.cues = self._cues()
@@ -111,14 +113,14 @@ class Scene:
         m = self.meta
         hook = [(f"I trained {fmt(self.total)} tiny AIs.", "black", 62, WHITE, 300, 1),
                 ("Blue: it learned. Red: it blew up.", "dbold", 50, CYAN, 392, 1)]
-        pct = f"{self.pct:.2f}".rstrip("0").rstrip(".")
+        pct = f"{self.pct:.2g}"
         return [
             (0.0, 2.35, hook, 0, 6, "none"),
             (2.6, 5.0, [("Here are two of them.", "black", 72, WHITE, 312, 1),
                         (f"Same start. Same job: answer {self.yt:.2f}.".replace("-", "−"), "dbold", 48, WHITE, 400, 0.95)], 8, 6, "pop"),
-            (5.2, 7.75, [("Each step: w → w − η∇L", "black", 70, WHITE, 312, 1),
+            (5.2, 7.6, [("Each step: w → w − η∇L", "black", 70, WHITE, 312, 1),
                          (f"∇L: {m['weights']} slopes, one per weight.", "dbold", 50, CYAN, 400, 1)], 8, 6, "pop"),
-            (7.95, 10.5, [("A learned. B blew up.", "black", 78, WHITE, 312, 1),
+            (8.8, 10.55, [("A learned. B blew up.", "black", 78, WHITE, 312, 1),
                           (f"Their step sizes differ by {pct}%.", "dbold", 50, AMBER, 400, 1)], 6, 6, "chaos"),
             (10.75, 12.95, [("Now: one AI per pixel,", "black", 70, WHITE, 312, 1),
                             ("each with its own step sizes.", "dbold", 50, WHITE, 400, 0.95)], 8, 6, "pop"),
@@ -130,9 +132,9 @@ class Scene:
                           ("of gradient descent.", "black", 66, WHITE, 392, 1)], 8, 6, "pop"),
             (21.4, 24.2, [("Never.", "black", 96, AMBER, 312, 1),
                           ("Learned and blew up, wound together.", "dbold", 48, WHITE, 400, 0.95)], 6, 6, "chaos"),
-            (24.4, 27.0, [("A and B: right next to each other,", "black", 56, WHITE, 312, 1),
+            (25.0, 27.3, [("A and B: right next to each other,", "black", 56, WHITE, 312, 1),
                           ("on opposite sides.", "dbold", 52, AMBER, 400, 1)], 8, 6, "pop"),
-            (27.2, 29.3, [("The edge of learning", "black", 76, WHITE, 312, 1),
+            (27.5, 29.35, [("The edge of learning", "black", 76, WHITE, 312, 1),
                           ("is a fractal.", "black", 76, CYAN, 396, 1)], 8, 6, "pop"),
             (29.45, DUR + 0.2, hook, 12, 0, "fade"),
         ]
@@ -265,7 +267,7 @@ class Scene:
         hud.set_source_rgba(1, 1, 1, 0.5 * a)
         show_tracked(hud, "ITS ANSWER", x0 + 26, y0 + 122, 0.12 * 18)
         blown = name == "B" and s >= self.kB
-        done = name == "A" and s >= 499.5
+        done = name == "A" and s >= self.kA
         if blown:
             u = ease_out_back(min(1.0, (s - self.kB) / 10))
             font(hud, "black", 52)
@@ -338,8 +340,11 @@ class Scene:
             n = min(len(outs), k + 1)
             if n < 1:
                 continue
-            g.set_source_rgba(*rgb(col), a)
-            g.set_line_width(3.0)
+            g.save()
+            g.rectangle(CH_X0 - 12, CH_Y0 - 14, CH_X1 - CH_X0 + 24, CH_Y1 - CH_Y0 + 28)
+            g.clip()
+            g.set_source_rgba(*rgb(col), a * (0.6 if name == "B" else 1.0))
+            g.set_line_width(2.6 if name == "B" else 3.0)
             pts = [(px(i), py(min(max(float(outs[i]), lo - 0.3), hi + 0.3))) for i in range(n)]
             if k < len(outs) - 1 and n >= 1:                       # glide to the next step
                 fr = s - k
@@ -349,6 +354,7 @@ class Scene:
             for p in pts[1:]:
                 g.line_to(*p)
             g.stroke()
+            g.restore()
             hx, hy = pts[-1]
             if name == "B" and s >= self.kB:
                 u = min(1.0, (s - self.kB) / 6)
@@ -420,8 +426,8 @@ class Scene:
                 self._ring(hud, (pa[0] + pb[0]) / 2, pa[1], 22 * pulse, WHITE, "A, B", a_ab)
             else:
                 u = smooth((sep - 34) / 30)
-                self._ring(hud, pa[0], pa[1], 18, BLUE, "A", a_ab * u, left=True)
-                self._ring(hud, pb[0], pb[1], 18, RED, "B", a_ab * u)
+                self._ring(hud, pa[0], pa[1], 18, BLUE, "A", a_ab * u, left=pa[0] < pb[0])
+                self._ring(hud, pb[0], pb[1], 18, RED, "B", a_ab * u, left=pb[0] < pa[0])
 
     def _ring(self, ctx, x, y, r, col, lab, a, left=False):
         if not (MX - 40 < x < MX + MS + 40 and MY - 40 < y < MY + MS + 40):
