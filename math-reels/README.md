@@ -1087,6 +1087,22 @@ into spirals and never smooths out. 15 maps of 2,160² runs: 69,984,000 training
 | Cover | `edge/output/cover.png` |
 | Posting kit | [`edge/POSTING.md`](edge/POSTING.md) |
 
+## Reel 74 — *If ONE number crosses this line, the Riemann Hypothesis is false.* (Riemann part 3: Robin's criterion, dark theme, no narration, 30 s)
+
+Robin's criterion, computed (`robin/robsim.py`): score every n by σ(n) ÷ (n ln ln n) against the line e^γ = 1.78107.
+The worked example 12 (σ = 28, score 2.5634), the 26 numbers from 3 to 5040 that cross the line, every number up to
+10^8 as a cloud below it (none crosses after 5040; closest 10,080 at 1.7558), then the champions (colossally
+abundant numbers, 323,277 of them out to 2,000,002 digits) in a close-up under the line with a magnifying lens: 0.0042
+below at 1,000 digits, 0.000062 below at a million. Ends on the November 20, 2026 AI-assisted proof (17 million lines
+of Lean, certified by the Lean FRO and Mathlib Initiative; peer review pending), which by Robin's theorem says no
+number ever crosses.
+
+| Output | Where |
+| --- | --- |
+| Reel | `robin/output/robin_reel.mp4` (30 s, 1080×1920, 60 fps) |
+| Cover | `robin/output/cover.png` |
+| Posting kit | [`robin/POSTING.md`](robin/POSTING.md) |
+
 ### Build (reel 01)
 
 ```bash
