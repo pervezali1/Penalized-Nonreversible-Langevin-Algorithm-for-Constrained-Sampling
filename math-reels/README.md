@@ -1094,8 +1094,8 @@ The worked example 12 (σ = 28, score 2.5634), the 26 numbers from 3 to 5040 tha
 10^8 as a cloud below it (none crosses after 5040; closest 10,080 at 1.7558), then the champions (colossally
 abundant numbers, 323,277 of them out to 2,000,002 digits) in a close-up under the line with a magnifying lens: 0.0042
 below at 1,000 digits, 0.000062 below at a million. Ends on the November 20, 2026 AI-assisted proof (17 million lines
-of Lean, certified by the Lean FRO and Mathlib Initiative; peer review pending), which by Robin's theorem says no
-number ever crosses.
+of Lean, certified by the Lean FRO and Mathlib Initiative, since disputed; peer review pending), which by Robin's
+theorem would mean no number ever crosses.
 
 | Output | Where |
 | --- | --- |

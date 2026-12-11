@@ -45,8 +45,10 @@ e^γ.
   Hypothesis developed with the AI Claude, about 17 million lines of the proof language Lean. On November 21 the Lean
   FRO and the Mathlib Initiative certified that the theorem proved is the Riemann Hypothesis as Mathlib states it and
   that the proof checks, using several independent proof checkers. There is no human-readable paper yet, and journal
-  peer review is still ahead. The reel says "says no number ever will", which is what the proof, if it stands,
-  implies.
+  peer review is still ahead. Since then the proof has been publicly disputed: a critique by J. L. Nielsen argues
+  that the Lean archive's key geometric ingredient is trivially true, so that it proves nothing; as of December 10,
+  2026 no public reply from Alpöge or the Lean FRO had been found, and others have argued the critique is wrong. The
+  reel says the proof "claims no number ever will", which is what it would imply if it stands.
 
 ## Caption (paste as-is)
 
@@ -61,7 +63,7 @@ The top scorers creep closer forever. A number with 1,000 digits gets within 0.0
 
 In 1984 Guy Robin proved that "never across" is exactly the Riemann Hypothesis, the $1,000,000 problem about the primes.
 
-On Nov 20, 2026, Levent Alpöge released a proof of the Riemann Hypothesis written with an AI: 17 million lines of Lean, checked by computer. Peer review is still ahead. If it holds, no number will ever cross this line.
+On Nov 20, 2026, Levent Alpöge released a proof of the Riemann Hypothesis written with an AI: 17 million lines of Lean, checked by computer. It's now being debated: one critic says the Lean code proves nothing, others disagree, and peer review is still ahead. If it holds, no number will ever cross this line.
 
 Would you have guessed the biggest problem in math hides in adding up divisors? 👇
 
@@ -85,7 +87,7 @@ If ONE Number Crosses This Line, the Riemann Hypothesis Is False #shorts
 Description:
 
 ```
-Robin's criterion, computed. Score every number n by its divisor sum: σ(n) ÷ (n · ln ln n). The line is e^γ = 1.78107… From 3 to 5040, 26 numbers cross it. After 5040, none does: every number up to 100,000,000 checked (closest: 10,080 at 1.7558). The top scorers (colossally abundant numbers) creep toward the line forever: 0.0042 below at 1,000 digits, 0.00006 below at a million digits. Guy Robin proved in 1984 that no number after 5040 ever crossing is exactly the Riemann Hypothesis. On Nov 20, 2026, Levent Alpöge released an AI-assisted proof of the Riemann Hypothesis, 17 million lines of Lean, certified by the Lean and Mathlib teams; peer review is still ahead.
+Robin's criterion, computed. Score every number n by its divisor sum: σ(n) ÷ (n · ln ln n). The line is e^γ = 1.78107… From 3 to 5040, 26 numbers cross it. After 5040, none does: every number up to 100,000,000 checked (closest: 10,080 at 1.7558). The top scorers (colossally abundant numbers) creep toward the line forever: 0.0042 below at 1,000 digits, 0.00006 below at a million digits. Guy Robin proved in 1984 that no number after 5040 ever crossing is exactly the Riemann Hypothesis. On Nov 20, 2026, Levent Alpöge released an AI-assisted proof of the Riemann Hypothesis, 17 million lines of Lean, certified by the Lean and Mathlib teams but now disputed; peer review is still ahead.
 
 #math #riemannhypothesis #numbertheory #shorts
 ```
@@ -106,7 +108,8 @@ gap: the two beat against each other, and the beating slows to a standstill as t
 ## Replies to expect
 
 * "Is the proof real?" → it's machine-checked: the Lean and Mathlib teams certified the statement and the proof on
-  Nov 21. There's no human-readable paper yet and journal peer review is still ahead.
+  Nov 21. But it's disputed: a critique argues that a key ingredient in the Lean code is trivially true, and there's
+  no human-readable paper yet. Journal peer review is still ahead. Nobody knows yet.
 * "Why ln ln n?" → divisor sums grow, very slowly, like e^γ · n · ln ln n at their highest (Gronwall). The score
   measures how close a number gets to that ceiling.
 * "Which numbers are the champions?" → the colossally abundant numbers, 2, 6, 12, 60, 120, 360, 2520, 5040, 55440,

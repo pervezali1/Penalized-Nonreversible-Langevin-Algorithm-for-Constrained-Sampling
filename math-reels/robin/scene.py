@@ -152,7 +152,7 @@ class Scene:
             (23.5, 26.6, [("Closer forever. Never across.", "black", 62, WHITE, 312, 1),
                           ("Robin, 1984: that IS the Riemann Hypothesis.", "dbold", 44, CYAN, 400, 1)], 8, 6, "pop"),
             (26.8, 29.35, [("Nov 20, 2026: a proof written with AI", "black", 58, WHITE, 312, 1),
-                           ("says no number ever will.", "black", 60, AMBER, 394, 1)], 6, 6, "chaos"),
+                           ("claims no number ever will.", "black", 60, AMBER, 394, 1)], 6, 6, "chaos"),
             (29.45, DUR + 0.2, hook, 12, 0, "fade"),
         ]
 
