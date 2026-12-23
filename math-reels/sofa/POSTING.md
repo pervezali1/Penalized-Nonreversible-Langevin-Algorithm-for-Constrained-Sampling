@@ -22,18 +22,24 @@ over 100,000 vertical slices.
 * **The half-disc:** radius 1, pivoting about the inner corner: π/2 = 1.5708 (carved with 320 checkpoints:
   1.5707965).
 * **Hammersley, 1968:** split the half-disc, push the halves 4/π apart, fill the gap with a 4/π × 1 block and bite
-  out a half-disc of radius 2/π. Its area is π/2 + 2/π = 2.2074161; carved from its motion (the inner corner runs
-  round a circle of radius 2/π in the sofa's frame) the program gets 2.2074135 at 320 checkpoints. The error falls
-  like 1/checkpoints²: 0.00017 at 40, 0.000043 at 80, 0.000011 at 160, 0.0000026 at 320. +40.5% vs the half-disc.
+  out a half-disc of radius 2/π. While it is built, the HUD's AREA is the exact area of the shape drawn in that
+  frame: 1.5708, up to 2.8440 with the block in (π/2 + 4/π), down to 2.2074 with the bite out (each frame's value is
+  checked against the formula and, at four moments, against the drawn pixels). Its area is π/2 + 2/π = 2.2074161;
+  carved from its motion (the inner corner runs round a circle of radius 2/π in the sofa's frame) the program gets
+  2.2074134 at 320 checkpoints. The error falls like 1/checkpoints²: 0.00017 at 40, 0.000043 at 80, 0.000011 at
+  160, 0.0000027 at 320 (this ladder uses 1,000,000 slices, so that slicing error doesn't blur its last rung).
+  +40.5% vs the half-disc.
 * **The carving:** Hammersley's turn at 160 checkpoints with 4 steps between each, 640 wall positions; the screen
-  draws one in four so that the lines stay visible. Cyan lines are the outer walls, magenta the inner walls and the
-  inner corner's path.
+  draws one in four, across the slab's width only, so that the lines stay visible. Cyan lines are the outer walls,
+  magenta the inner walls and the inner corner's path. The HUD counts the slab down as the walls pass: 3.2732 (the
+  slab, 2 + 4/π by 1) to 2.2074, +108.4% to +40.5% vs the half-disc, exact for the walls drawn in each frame.
 * **The computer:** the turn is a free path through 320 checkpoints (1,280 checked angles). The program computes
   the carved area and its exact gradient, and L-BFGS-B bends the path to keep more sofa: from Hammersley's path plus
   0.1% noise (2.2003498) to 2.2195224, in 997 steps that each keep more sofa (2,093 area evaluations). The screen
   shows the steps from the first one above Hammersley's 2.2074161 (step 24, 2.2074868) to the last, and the HUD's
   AREA and VS HALF-DISC are exact for the step on screen in each frame. Amber marks area the computer's sofa has
-  that the telephone does not (it also gives some up at the ends: net gain 0.0121).
+  that the telephone does not (it also gives some up at the ends: net gain 0.0121); the slivers are only a few
+  pixels wide, so they carry a soft amber halo.
 * **It stops at 2.2195:** the run ends when a fresh restart of the optimiser gains less than 10⁻¹².
 * **Gerver, 1992:** built from Romik's closed form (2018): 18 pieces (3 straight, 15 curved), area 2.21953166887,
   matching the published 2.21953166887197. Second method: carving Gerver's own turn at 2,000 and 4,000 angles and
@@ -58,12 +64,17 @@ over 100,000 vertical slices.
 * The proof: Jineon Baek posted "Optimality of Gerver's Sofa" (arXiv 2411.19826, November 2024, 119 pages). It has
   not been published in a journal; reports through 2026 say it is still under review. The reel says "posted" and
   "still in peer review". If it stands, Gerver's sofa is the largest.
+* From September to December 2026 several groups posted machine-checked formalizations of Baek's argument in the
+  Lean proof assistant, some of them largely machine-written and not yet reviewed in full by people. They report
+  small errors and gaps in the paper that, they say, do not break the main theorem. That is not journal acceptance,
+  so the reel and the caption still say "still in peer review".
 * History: Moser posed the problem in 1966 (SIAM Review); Hammersley's sofa is from 1968 (he also proved no sofa can
   exceed 2√2); Gerver found his in 1992 (Geometriae Dedicata) and Romik gave it in closed form in 2018
   (Experimental Mathematics). Before Baek, the best proven upper bound was 2.37 (Kallus and Romik, 2018).
 * The square slides and the half-disc pivots about the corner exactly as drawn; the telephone and the last turn
   follow their exact motions (Hammersley's corner circle; Gerver's turn from Romik's formulas, at a steady rate after
-  an ease-in, 45° at the loop point).
+  an ease-in, 45° at the loop point). The glint that runs once round Gerver's outline during the 2024 headline is
+  decoration.
 * No footage, stills or audio from any TV show; "PIVOT!" is in the caption only.
 
 ## Caption (paste as-is)
@@ -99,7 +110,7 @@ The Biggest Sofa That Fits Round a Corner (a Computer Carves It) #shorts
 Description:
 
 ```
-The moving-sofa problem, computed. In a hallway 1 wide, a square gets round the corner with area 1, a pivoting half-disc with π/2 = 1.5708, and Hammersley's 1968 "telephone" with π/2 + 2/π = 2.2074. Flip the picture: hold the sofa still, turn the hallway round it, and cut away whatever a wall touches. A computer then bends the turn (320 checkpoints, L-BFGS-B) to keep as much sofa as it can and stops at 2.2195, matching Gerver's 18-piece sofa from 1992 (2.21953) to within 0.3 px. That's 41% more than the half-disc. Leo Moser asked the question in 1966; in 2024 Jineon Baek posted a 119-page proof that Gerver's sofa is the biggest, still in peer review.
+The moving-sofa problem, computed. In a hallway 1 wide, a square gets round the corner with area 1, a pivoting half-disc with π/2 = 1.5708, and Hammersley's 1968 "telephone" with π/2 + 2/π = 2.2074. Flip the picture: hold the sofa still, turn the hallway round it, and cut away whatever a wall touches. A computer then bends the turn (320 checkpoints, L-BFGS-B) to keep as much sofa as it can and stops at 2.2195, right on Gerver's 18-piece sofa from 1992 (2.21953): slid 0.0228 along the hallway (where a sofa starts doesn't matter), its outline is within 0.3 px of Gerver's. That's 41% more than the half-disc. Leo Moser asked the question in 1966; in 2024 Jineon Baek posted a 119-page proof that Gerver's sofa is the biggest, still in peer review.
 
 #math #geometry #movingsofa #shorts
 ```
@@ -113,15 +124,18 @@ Why check the turn all the way round? Let the computer check only 30 angles and 
 ## Audio
 
 Keep the built-in track: a sine whose pitch follows the AREA counter (1.0000 at 220 Hz up to 2.2195 at 440 Hz,
-gliding); a soft rasp whose loudness follows how much area each frame carves away (the bite out of the block, then
-the turning hallway); a wooden thunk as the square, the half-disc and the telephone each finish their turn; a ratchet
-tick each time the optimiser's AREA counter steps (84 ticks, slowing as it converges); a major chord when Gerver's
-outline snaps on; a low bell on 2024; a warm drone under the last turn that loops through the hook.
+gliding; it rises higher, softly, while the block is in at 2.8440 and while the slab is carved down from 3.2732,
+about 800 Hz at most); a soft rasp whose loudness follows how much area each frame carves away (the bite out of the
+block, then the turning hallway); a wooden thunk as the square, the half-disc and the telephone each finish their
+turn; a ratchet tick each time the optimiser's AREA counter steps (84 ticks, slowing as it converges); a major chord
+when Gerver's outline snaps on; a low bell on 2024; a warm drone under the last turn that loops through the hook.
 
 ## Replies to expect
 
-* "Is it proven now?" → Jineon Baek posted a 119-page proof in 2024 that Gerver's sofa is the biggest. It's still in
-  peer review, so not settled yet; if it holds, the 58-year-old question is answered.
+* "Is it proven now?" → not officially yet. Jineon Baek posted a 119-page proof in 2024 that Gerver's sofa is the
+  biggest, and it's still in journal peer review. In 2026 several groups checked his argument by computer in the
+  Lean proof assistant and report only small gaps that don't break it, but that isn't the same as peer review. If
+  it holds, the 58-year-old question is answered.
 * "So the computer proved it?" → no. It only searched turns through 320 checkpoints and landed on Gerver's sofa
   (2.2195). Finding a great sofa is easy compared with proving nothing beats it: that's what the 119 pages are for.
 * "Why not tilt it up on its end?" → the problem is flat: a 2D shape in a 2D hallway, slide and turn only.

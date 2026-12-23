@@ -13,6 +13,7 @@ import os
 import sys
 from fractions import Fraction
 
+import cairo
 import cv2
 import numpy as np
 
@@ -42,39 +43,46 @@ DENT_XY = (420, 1060)
 S_NECK1, S_NECK2, S_NECK3 = 3000.0, 11000.0, 12400.0
 S_DENT1, S_DENT2 = 3000.0, 3500.0
 # ---------------------------------------------------------------- timeline (effective time te)
+ROLL = 0.22                                        # an in-place HUD roll
 ZOUT = (2.9, 3.55)                                 # full view -> overview (the escape circle comes in)
 T_DROP = 3.15                                      # the test point c drops in
-HOP_T = (3.55, 3.95, 4.35)                         # z1, z2, z3 appear
+HOP_T = (3.55, 3.95, 4.35)                         # z1, z2, z3: each hop is drawn over 0.25 s ...
+HOP_LAND = tuple(t + 0.22 for t in HOP_T)          # ... and counted (HUD, tick) when it lands
 RULE_LAB = (3.35, 5.0)                             # 'never escapes' / 'colour = steps to escape'
 ZIN1 = (5.15, 6.45)                                # overview -> the neck
 ZIN2 = (6.45, 7.55)
 DRIFT = (7.55, 9.3)
-SLIDE1 = (5.2, 5.7)                                # the test point slides from gap 1 to gap 0.1
-SLIDE2 = (6.35, 6.55)                              # ... and to 0.01
-G01 = (5.75, 6.35)                                 # gap 0.1: its 33 hops are drawn
-G001 = (6.6, 7.45)                                 # gap 0.01: 315 hops
-LENS_IN = (5.4, 5.75)
+SLIDE1 = (5.2, 5.6)                                # the test point slides from gap 1 to gap 0.1
+T_ROLL1 = 5.45                                     # the HUD (and the marker's label, mid-roll) move on to gap 0.1
+G01 = (5.7, 6.15)                                  # gap 0.1: its 33 hops are drawn (and counted)
+SLIDE2 = (6.5, 6.7)                                # ... then the test point slides to gap 0.01
+T_ROLL2 = 6.6                                      # the HUD moves on to gap 0.01 (33 has held since 6.37)
+G001 = (6.85, 7.4)                                 # gap 0.01: 315 hops
+LENS_IN = (5.45, 5.72)                             # as the HUD moves on to gap 0.1
 LENS_ZOOM = (7.75, 9.25)                           # the lens's z-window narrows from LENS_H0 to the sim's window
-PULL = (9.3, 10.5)                                 # back to the full view; the lens moves onto the neck and grows
-DEC = [(3, 9.45, 9.95), (4, 10.2, 10.5), (5, 10.75, 11.05), (6, 11.3, 11.6), (7, 11.85, 12.15), (8, 12.4, 12.9),
-       (9, 13.45, 14.5)]                           # (k, the orbit starts, it escapes and the HUD rolls)
-T9_RESET = DEC[-1][1] - 0.25                       # the HUD and the lens label move on to 10^-9 (count from 0)
-ROLL = 0.22
+PULL = (9.3, 10.5)                                 # back to the full view; the lens settles over the heart's body
+DEC = [(3, 9.45, 9.95), (4, 9.95, 10.4), (5, 10.4, 10.85), (6, 10.85, 11.3), (7, 11.3, 11.75), (8, 11.75, 12.2),
+       (9, 13.6, 14.6)]                            # (k, the orbit starts, it escapes and the HUD rolls)
+T9_RESET = 13.35                                   # 10^-8 has held since 12.42; the HUD and the lens move on to 10^-9
+T9_CLEAR = 0.2                                     # ... and the old cross fades out first, so 10^-9 starts empty
 LENS_OUT = (17.0, 17.45)
 DENT_FLY = (17.15, 18.2)
-DENT_DEC = [(2, 17.55), (6, 17.95), (10, 18.35), (14, 18.75), (18, 19.15)]
-STRIP_T = (17.85, 21.85)
+PUSH = (DEC[-1][2], DENT_FLY[0])                   # a gentle push into the neck while the payoff holds
+S_PUSH = 445.0
+DENT_A = DENT_FLY[0] + 0.3                         # the dent's marker and its strip fade in
+DENT_DEC = [(2, 17.6), (6, 18.04), (10, 18.48), (14, 18.92), (18, 19.36)]
+STRIP_T = (DENT_A, 21.6)                           # gone before the tan panel comes
 DENT_BACK = (22.0, 23.2)
-TAN_T = (21.95, 24.45)
-HIST_T = (24.4, 26.95)
-CHIP_T = (26.85, 28.45)
+TAN_T = (21.95, 24.2)                              # gone before the history comes
+HIST_T = (24.45, 26.7)                             # with its headline; gone before the chip comes
+CHIP_T = (26.95, 28.45)
 HUD_CHIP = 26.85                                   # the HUD rolls to the neck at gap 10^-8 (the chip's case)
-END_LENS = (28.6, 29.2)
+END_LENS = (28.75, 29.3)                           # once the chip has faded out (no stacked crossfade)
 HUD_END = 28.62                                    # ... and back to 10^-9: the end state
 # the lens: a z-plane window centred on z = -1/2
 LENS_A = (728, 1125, 205.0)                        # in the neck close-up, over the heart's body
-LENS_B = (508, 1110, 250.0)                        # on the neck in the full view, while the counter runs
-LENS_E = (508, 1110, 205.0)                        # the end state
+LENS_B = (713, 1110, 175.0)                        # in the full view, over the heart's body (the silhouette stays
+LENS_E = LENS_B                                    # whole), with a leader from the neck
 LENS_H0 = 0.36                                     # half-width of its window for the live orbits (gaps 0.1, 0.01)
 HUD_CELLS1 = {**{str(c): 46 for c in range(10)}, ",": 19, ".": 19}
 HUD_CELLS2 = {**{str(c): 37 for c in range(10)}, ",": 15, ".": 15}
@@ -141,6 +149,7 @@ def camera(te):
     neck3 = view_anchor(-0.75, 0.0, *NECK_XY, S_NECK3)
     dent1 = view_anchor(0.25, 0.0, *DENT_XY, S_DENT1)
     dent2 = view_anchor(0.25, 0.0, *DENT_XY, S_DENT2)
+    push = view_anchor(-0.75, 0.0, *anchor_on(V_FULL, -0.75, 0.0), S_PUSH)   # the neck stays put on screen
     if te >= DENT_BACK[1] or te < ZOUT[0]:
         return V_FULL
     if te < ZOUT[1]:
@@ -155,10 +164,12 @@ def camera(te):
         return zoom_between(te, *DRIFT, neck2, neck3, -0.75, 0.0)
     if te < PULL[1]:
         return zoom_between(te, *PULL, neck3, V_FULL, -0.75, 0.0)
-    if te < DENT_FLY[0]:
+    if te < PUSH[0]:
         return V_FULL
+    if te < PUSH[1]:
+        return zoom_between(te, *PUSH, V_FULL, push, -0.75, 0.0)
     if te < DENT_FLY[1]:
-        return zoom_between(te, *DENT_FLY, V_FULL, dent1, 0.25, 0.0)
+        return zoom_between(te, *DENT_FLY, push, dent1, 0.25, 0.0)
     if te < DENT_BACK[0]:
         return zoom_between(te, DENT_FLY[1], DENT_BACK[0], dent1, dent2, 0.25, 0.0)
     return zoom_between(te, *DENT_BACK, dent2, V_FULL, 0.25, 0.0)
@@ -220,6 +231,10 @@ class Scene:
         assert self.snap_steps == self.zw["snap_steps"] and self.snap_steps[-1] == self.neck[9]["n"]
         assert self.zw["half"] == 0.14 and self.zw["n"] == 1024 and len(self.snap_steps) == 18
         assert np.array_equal(d["neck_hist_snaps"][-1], d["neck_hist_9"])
+        # the first frame whose lens is dominated by the last snapshot: the 10^-9 count lands there (see snap_count)
+        _, t0, t1 = DEC[-1]
+        ns = len(self.snap_steps)
+        self.t_land9 = math.ceil((t0 + (ns - 0.5) / ns * (t1 - t0)) * FPS - 1e-9) / FPS
         # the dent strip and the tan picture
         self.strip = {k: d[f"dent_strip_{k}"] for k in (2, 6, 10, 14, 18)}
         self.dent_orbit2 = d["dent_orbit_2"]
@@ -244,8 +259,9 @@ class Scene:
         assert [Fraction(self.neck[k]["gap"]) for k in range(10)] == [Fraction(1, 10 ** k) for k in range(10)]
         assert [Fraction(self.dent[k]["gap"]) for k in (2, 6, 10, 14, 18)] == [Fraction(1, 10 ** k)
                                                                              for k in (2, 6, 10, 14, 18)]
-        assert m["float64"] == dict(neck_k=8, neck_n=7853981629, neck_right=314159266, dent_k=12, dent_n=3141625,
-                                    dent_right=3141591)
+        fl = m["float64"]                                            # the chip (on screen) and the kit's float facts
+        assert (fl["neck_k"], fl["neck_n"], fl["neck_right"]) == (8, 7853981629, 314159266)
+        assert (fl["dent_k"], fl["dent_n"], fl["dent_right"]) == (12, 3141625, 3141591)
         assert self.dent[12]["n"] == m["float64"]["dent_right"] and self.neck[8]["n"] == m["float64"]["neck_right"]
         assert mandelsim.P == 240                                    # the independent check's fixed point
         assert 2 * (np.finfo(np.float64).nmant + 1) == 106           # double-double: two 53-bit significands
@@ -288,7 +304,8 @@ class Scene:
     # ------------------------------------------------------------ text
 
     def _cues(self):
-        n9, d18 = self.neck[9], self.dent[18]
+        n8, n9, d18 = self.neck[8], self.neck[9], self.dent[18]
+        steps8 = amber_segments(fmt(n8["n"]), n8["pi_digits_steps"], WHITE)
         steps9 = amber_segments(fmt(n9["n"]), n9["pi_digits_steps"], WHITE)
         steps18 = amber_segments(fmt(d18["n"]), d18["pi_digits_steps"], WHITE)
         hook = [("π hides in the Mandelbrot set.", "black", 62, WHITE, 300, 1),
@@ -299,13 +316,16 @@ class Scene:
                         ("Square it, add c. Repeat.", "black", 60, CYAN, 400, 1)], 8, 6, "pop"),
             (5.2, 7.55, [("Now aim just above the neck.", "black", 60, WHITE, 312, 1),
                          (f"Gap {gap_label(1)}, then {gap_label(2)}.", "dbold", 54, CYAN, 400, 1)], 8, 6, "pop"),
-            (7.65, 10.0, [(f"{self.neck[1]['n']} steps, then {self.neck[2]['n']}.", "black", 68, WHITE, 312, 1),
+            (7.65, 9.95, [(f"{self.neck[1]['n']} steps, then {self.neck[2]['n']}.", "black", 68, WHITE, 312, 1),
                           (f"Steps × gap: {self.neck[1]['times_gap']}, then {self.neck[2]['times_gap']}.", "dbold", 50,
                            CYAN, 400, 1)], 8, 6, "pop"),
-            (10.1, 12.5, [("Shrink the gap 10× each time.", "black", 60, WHITE, 312, 1),
-                          ([("Gold", AMBER, True), (" digits match π.", WHITE, False)], "dbold", 54, WHITE, 400, 1)],
+            (10.05, 12.35, [("Shrink the gap 10× each time.", "black", 60, WHITE, 312, 1),
+                            ([("Gold", AMBER, True), (" digits match π.", WHITE, False)], "dbold", 54, WHITE, 400, 1)],
              8, 6, "pop"),
-            (14.75, 17.15, [(steps9 + [(" steps.", WHITE, False)], "black", 70, WHITE, 312, 1),
+            (12.45, 14.75, [([(f"Gap {gap_label(8)}: ", WHITE, False)] + steps8 + [(" steps.", WHITE, False)], "black",
+                             60, WHITE, 312, 1),
+                            (f"Gap {gap_label(9)}: count from 0 again.", "dbold", 52, CYAN, 400, 1)], 8, 6, "pop"),
+            (14.85, 17.15, [(steps9 + [(" steps.", WHITE, False)], "black", 70, WHITE, 312, 1),
                             (f"Steps × gap: π to {n9['pi_decimals']} decimals.", "dbold", 50, WHITE, 400, 1)],
              6, 6, "chaos"),
             (17.25, 19.55, [("Now the dent on the other side.", "black", 58, WHITE, 312, 1),
@@ -324,6 +344,13 @@ class Scene:
         # the loop point), with gaps of about 0.1 s or more between cues
         for (a, b, *_), (c, *_r) in zip(cues[:-1], cues[1:]):
             assert b - a >= 2.3 - 1e-9 and c - b >= 0.09, (a, b, c)
+        # no cue states a count before the HUD has landed on it (and finished rolling)
+        starts = [c[0] for c in cues]
+        assert self.t_land[2] + ROLL <= starts[3] + 1e-9                    # '33 steps, then 315.'
+        assert DEC[5][0] == 8 and DEC[5][2] + ROLL <= starts[5] + 1e-9     # 'Gap 10^-8: 314,159,266 steps.'
+        assert self.t_land9 + ROLL <= starts[6] + 1e-9                    # '3,141,592,655 steps.'
+        assert DENT_DEC[-1][0] == 18 and DENT_DEC[-1][1] + ROLL <= starts[8] + 1e-9   # '3,141,592,652 steps.'
+        assert T9_RESET - (DEC[5][2] + ROLL) >= 0.8                       # 10^-8 holds, settled, for 0.8 s or more
         return cues
 
     def _background(self):
@@ -360,7 +387,7 @@ class Scene:
         extra[PY0:PY1] += np.maximum(pic - 0.12, 0) * 0.35 * self.pic_alpha     # the bright rim feeds the glow
         self._rule(g, hud, te, view)
         self._neck_marks(g, hud, te, view)
-        lens = self._lens(hud, te, a)
+        lens = self._lens(hud, te, a, view)
         self._dent(g, ov, hud, te, view)
         self._tan(ov, hud, te)
         self._history(g, hud, te, view)
@@ -458,6 +485,9 @@ class Scene:
     def _rule(self, g, hud, te, view):
         if not (ZOUT[0] <= te < ZIN1[1]):
             return
+        soft_top(hud, lambda: self._rule_draw(g, hud, te, view))   # nothing crosses into the HUD as the camera zooms
+
+    def _rule_draw(self, g, hud, te, view):
         a = smooth((te - (ZOUT[0] + 0.15)) / 0.4) * (1 - smooth((te - ZIN1[0]) / 0.45))
         if a <= 0:
             return
@@ -558,6 +588,9 @@ class Scene:
     def _neck_marks(self, g, hud, te, view):
         if not (ZIN1[0] <= te < PULL[1]):
             return
+        soft_top(hud, lambda: self._neck_marks_draw(g, hud, te, view))
+
+    def _neck_marks_draw(self, g, hud, te, view):
         a = 1 - smooth((te - PULL[0]) / 0.5)
         a_ring = smooth((te - (ZIN1[0] + 0.3)) / 0.3) * a        # once the rule's hops have mostly gone
         if a <= 0:
@@ -572,10 +605,10 @@ class Scene:
         hud.arc(nx, ny, 13, 0, 2 * math.pi)
         hud.stroke()
         pill_label(hud, "THE NECK", nx, ny + 52, 24, WHITE, 0.95 * a_ring, align="center", track=0.1)
-        if te < SLIDE1[0] + 0.25:
-            lab = "GAP 1"
+        if te < T_ROLL1 + ROLL / 2:                              # the label changes with the HUD, mid-roll, once
+            lab = "GAP 1"                                        # the test point has (nearly) arrived
         else:
-            lab = f"GAP {gap_label(1 if te < SLIDE2[0] + 0.1 else 2)}"
+            lab = f"GAP {gap_label(1 if te < T_ROLL2 + ROLL / 2 else 2)}"
         self._gap_line(hud, nx, ny, px, py, lab, a)
         self._test_point(g, hud, px, py, a)
         la = smooth((te - LENS_IN[0]) / 0.35) * a
@@ -598,6 +631,9 @@ class Scene:
         if te < PULL[1]:
             u = smooth((te - PULL[0]) / (PULL[1] - PULL[0]))
             return tuple(mix(p, q, u) for p, q in zip(LENS_A, LENS_B))
+        if te >= PUSH[0]:                                        # it grows a little with the push into the neck
+            x, y, r = LENS_B
+            return x, y, r * (1 + 0.07 * smooth((te - PUSH[0]) / (PUSH[1] - PUSH[0])))
         return LENS_B
 
     def lens_half(self, te):
@@ -619,7 +655,8 @@ class Scene:
             return None, 1.0
         if te >= T9_RESET:                                       # the 10^-9 orbit builds up, stage by stage
             _, t0, t1 = DEC[-1]
-            old = self.lens_img[8] * (1 - smooth((te - T9_RESET) / 0.35))
+            assert T9_RESET + T9_CLEAR <= t0
+            old = self.lens_img[8] * (1 - smooth((te - T9_RESET) / T9_CLEAR))   # gone before the count starts
             if te < t0:
                 return old, 0.0
             ns = len(self.snaps)
@@ -638,7 +675,13 @@ class Scene:
         old = self.lens_img[DEC[cur - 1][0]]
         return old + (new - old) * u, 0.0
 
-    def _lens(self, hud, te, a_wipe):
+    def neck_leader_alpha(self, te):
+        """The full view's ring on the neck and leader to the lens (the close-up has its own leader from c)."""
+        if te >= END_LENS[0]:
+            return 1.0
+        return smooth((te - (PULL[0] + 0.6)) / 0.4)
+
+    def _lens(self, hud, te, a_wipe, view):
         """The lens: an opaque disc showing the z-plane window (laid over the c-plane picture after its glow), with
         its rim and label on the HUD layer. Returns the overlay (rows, cols, alpha, sRGB content) or None."""
         la = self.lens_alpha(te)
@@ -664,8 +707,11 @@ class Scene:
             v = cv2.resize(img, (side, side), interpolation=cv2.INTER_AREA if side < 512 else cv2.INTER_LINEAR)
             if breathe:
                 v = v * (0.92 + 0.08 * math.sin(2 * math.pi * te / 2.0))
+            bloom = 1.0
+            if self.t_land9 <= te < LENS_OUT[1]:                 # the cross blooms as the 10^-9 count lands
+                bloom += 0.6 * math.exp(-(te - self.t_land9) / 0.35)
             ox, oy = int(round(lx - side / 2)) - x0, int(round(ly - side / 2)) - y0
-            emis[oy:oy + side, ox:ox + side] += ramp(np.clip(v, 0, 1), LP_T, LP_C) * 1.8
+            emis[oy:oy + side, ox:ox + side] += ramp(np.clip(v, 0, 1), LP_T, LP_C) * (1.8 * bloom)
         if live_a > 0:
             surf, ctx = layer(n, n)
             self._live_orbits(ctx, te, lx - x0, ly - y0, lr, live_a)
@@ -680,22 +726,36 @@ class Scene:
         hud.new_sub_path()
         hud.arc(lx, ly, lr, 0, 2 * math.pi)
         hud.stroke()
-        font(hud, "bold", 22)
+        ul = la * self.neck_leader_alpha(te)
+        if ul > 0:                                               # the point whose orbit this is: the neck, + gap
+            nx, ny = anchor_on(view, -0.75, 0.0)
+            ang = math.atan2(ny - ly, nx - lx)
+            hud.set_source_rgba(1, 1, 1, 0.9 * ul)
+            hud.set_line_width(2.5)
+            hud.new_sub_path()
+            hud.arc(nx, ny, 10, 0, 2 * math.pi)
+            hud.stroke()
+            hud.set_source_rgba(*rgb(CYAN), 0.8 * ul)
+            hud.set_line_width(2.5)
+            hud.move_to(lx + lr * math.cos(ang), ly + lr * math.sin(ang))
+            hud.line_to(nx - 13 * math.cos(ang), ny - 13 * math.sin(ang))
+            hud.stroke()
+        font(hud, "bold", 26)
         lab = f"ITS ORBIT · GAP {gap_label(self.lens_k(te))}"
-        w = tracked_width(hud, lab, 0.1 * 22)
-        yl = ly + lr + 36
+        w = tracked_width(hud, lab, 0.1 * 26)
+        yl = ly + lr + 44
         hud.set_source_rgba(*rgb("#03050D"), 0.85 * la)
-        rr_path(hud, lx - w / 2 - 14, yl - 25, w + 28, 36, 18)
+        rr_path(hud, lx - w / 2 - 16, yl - 30, w + 32, 42, 21)
         hud.fill()
         hud.set_source_rgba(*rgb(CYAN), la)
-        show_tracked(hud, lab, lx - w / 2, yl, 0.1 * 22)
+        show_tracked(hud, lab, lx - w / 2, yl, 0.1 * 26)
         return (slice(y0, y0 + n), slice(x0, x0 + n), (la * disc)[..., None], content)
 
     def lens_k(self, te):
         """Which gap the lens is showing (its label)."""
         if te >= END_LENS[0] or te >= T9_RESET:
             return 9
-        if te < G001[0] - 0.05:
+        if te < T_ROLL2 + ROLL / 2:                              # with the HUD and the marker, mid-roll
             return 1
         k = 2
         for kk, _, t1 in DEC[:-1]:                               # with the HUD: when the orbit's count rolls in
@@ -757,7 +817,8 @@ class Scene:
         if not (DENT_FLY[0] <= te < STRIP_T[1] + 0.3):
             return
         cx, cy, s = view
-        a = smooth((te - (DENT_FLY[0] + 0.5)) / 0.4) * (1 - smooth((te - STRIP_T[1]) / 0.3))
+        a = smooth((te - DENT_A) / 0.35) * (1 - smooth((te - STRIP_T[1]) / 0.3))
+        assert STRIP_T[1] + 0.3 <= TAN_T[0] and STRIP_T[0] + 0.15 <= DENT_DEC[0][1]   # no stacked crossfades
         if a <= 0:
             return
         dx, dy = SX + (0.25 - cx) * s, SY - (0.0 - cy) * s
@@ -817,10 +878,10 @@ class Scene:
             hud.stroke()
             hud.move_to(X(z) - hud.text_extents(lab).x_advance / 2, YS + 38)
             hud.show_text(lab)
-        font(hud, "bold", 22)
+        font(hud, "bold", 24)
         hud.set_source_rgba(*rgb(CYAN), 0.95 * ua)
         show_tracked(hud, f"ITS ORBIT ON THE REAL LINE · GAP {self.dent_gap_label(k)}", X0, YS - HS - 34,
-                     0.08 * 22)
+                     0.08 * 24)
         if k == 2:                                               # gap 0.01: its points themselves (on the strip)
             g.set_source_rgba(1, 1, 1, 0.95 * ua)
             for z in self.dent_orbit2[1:]:
@@ -863,9 +924,9 @@ class Scene:
 
         def P(x, y):
             return OX + x * SXp, OY - y * SYp
-        font(hud, "bold", 22)
-        hud.set_source_rgba(*rgb(SLATE), a)
-        show_tracked(hud, "WHY · THE DENT'S ORBITS, RESCALED", X0 + 26, Y0 + 44, 0.1 * 22)
+        font(hud, "bold", 26)
+        hud.set_source_rgba(1, 1, 1, 0.88 * a)
+        show_tracked(hud, "WHY · THE DENT'S ORBITS, RESCALED", X0 + 26, Y0 + 48, 0.08 * 26)
         hud.set_source_rgba(1, 1, 1, 0.28 * a)
         hud.move_to(P(-1.85, 0)[0], OY)
         hud.line_to(P(1.85, 0)[0], OY)
@@ -879,12 +940,12 @@ class Scene:
             hud.line_to(P(xx, 0)[0], P(0, -7.4)[1])
         hud.stroke()
         hud.set_dash([])
-        hud.set_source_rgba(1, 1, 1, 0.8 * a)
-        font(hud, "bold", 22)
+        hud.set_source_rgba(1, 1, 1, 0.85 * a)
+        font(hud, "bold", 24)
         lab = "STEPS × √GAP"
-        show_tracked(hud, lab, X1 - 26 - tracked_width(hud, lab, 0.06 * 22), OY + 38, 0.06 * 22)
-        show_tracked(hud, "(z − ½) ÷ √GAP", OX + 14, P(0, 7.1)[1] + 6, 0.06 * 22)
-        uc = smooth((te - (TAN_T[0] + 0.2)) / 0.6) * a
+        show_tracked(hud, lab, X1 - 26 - tracked_width(hud, lab, 0.06 * 24), OY + 40, 0.06 * 24)
+        show_tracked(hud, "(z − ½) ÷ √GAP", OX + 14, P(0, 7.1)[1] + 8, 0.06 * 24)
+        uc = smooth((te - (TAN_T[0] + 0.15)) / 0.55) * a
         if uc > 0:
             xs = np.linspace(-math.atan(7.4), math.atan(7.4), 240)
             n_draw = max(2, int(len(xs) * min(1.0, uc / max(a, 1e-6))))
@@ -904,7 +965,7 @@ class Scene:
             hud.show_text("tan")
         cols = (SLATE, "#4FA8FF", CYAN, WHITE)                  # brighter = smaller gap = closer to tan
         for i, k in enumerate((2, 4, 6, 8)):
-            ui = smooth((te - (TAN_T[0] + 0.5 + 0.28 * i)) / 0.3) * a
+            ui = smooth((te - (TAN_T[0] + 0.4 + 0.25 * i)) / 0.3) * a
             if ui <= 0:
                 continue
             x, y = self.tan[k]
@@ -918,10 +979,15 @@ class Scene:
                 ov.new_sub_path()
                 ov.arc(px, py, r, 0, 2 * math.pi)
             ov.fill()
-            font(hud, "bold", 22)
+            yl = Y0 + 100 + 38 * i                               # the legend: the series' own dot, then its gap
             hud.set_source_rgba(*rgb(cols[i]), ui)
-            show_tracked(hud, f"GAP 10{sup(-k)}", X0 + 26, Y0 + 92 + 32 * i, 0.06 * 22)
-        ub = smooth((te - (TAN_T[0] + 1.7)) / 0.35) * a
+            hud.new_sub_path()
+            hud.arc(X0 + 38, yl - 9, 8, 0, 2 * math.pi)
+            hud.fill()
+            font(hud, "bold", 26)
+            hud.set_source_rgba(1, 1, 1, 0.9 * ui)
+            show_tracked(hud, f"GAP 10{sup(-k)}", X0 + 58, yl, 0.06 * 26)
+        ub = smooth((te - (TAN_T[0] + 1.25)) / 0.35) * a
         if ub > 0:
             yb = OY + 7.6 * SYp - 10
             xa, xb = P(-math.pi / 2, 0)[0], P(math.pi / 2, 0)[0]
@@ -942,7 +1008,7 @@ class Scene:
     def _history(self, g, hud, te, view):
         if not (HIST_T[0] <= te < HIST_T[1] + 0.3):
             return
-        a = smooth((te - HIST_T[0]) / 0.4) * (1 - smooth((te - HIST_T[1]) / 0.3))
+        a = smooth((te - HIST_T[0]) / 0.35) * (1 - smooth((te - HIST_T[1]) / 0.25))
         if a <= 0:
             return
         cx, cy, s = view
@@ -993,6 +1059,7 @@ class Scene:
     # ------------------------------------------------------------ honesty: plain floats
 
     def _chip(self, hud, te):
+        assert CHIP_T[1] + 0.3 <= END_LENS[0]                    # gone before the lens comes back over it
         if not (CHIP_T[0] <= te < CHIP_T[1] + 0.3):
             return
         a = smooth((te - CHIP_T[0]) / 0.35) * (1 - smooth((te - CHIP_T[1]) / 0.3))
@@ -1042,49 +1109,73 @@ class Scene:
 
     def _hud_keys(self):
         """[(t, roll seconds, state)] in time order. A state holds three items, each (label, value, amber chars):
-        GAP, STEPS TO ESCAPE and the product. The hop-by-hop count-ups add one state per frame (exact values, no
-        roll); every other change rolls in place."""
+        GAP, STEPS (SO FAR while a count runs, TO ESCAPE once it has landed) and the product. The count-ups add one
+        state per frame (exact values, no roll), and the landing value rolls in together with its label; every other
+        change rolls in place."""
         nk = self.neck
 
-        def neck_state(k, landed=True, n=None):
+        def neck_state(k, n=None):
             r = nk[k]
             n = r["n"] if n is None else n
+            assert 0 <= n <= r["n"], (k, n)
+            landed = n == r["n"]
             return dict(gap=("GAP", gap_label(k), 0),
-                        steps=("STEPS TO ESCAPE", fmt(n), amber_chars(fmt(n), r["pi_digits_steps"]) if landed else 0),
+                        steps=("STEPS TO ESCAPE" if landed else "STEPS SO FAR", fmt(n),
+                               amber_chars(fmt(n), r["pi_digits_steps"]) if landed else 0),
                         prod=("STEPS × GAP", times_str(n, k), r["pi_chars"] if landed else 0))
+
+        def frames(win):
+            return [fr / FPS for fr in range(int(math.ceil(win[0] * FPS - 1e-9)),
+                                             int(math.ceil(win[1] * FPS - 1e-9)) + 3)]
+
+        def countup(k, times, count):
+            """One state per frame while the count for gap 10^-k runs (count(t): the exact steps shown at t), from
+            the reset state 0 up to the landing, whose key rolls the final value in with STEPS TO ESCAPE."""
+            out, seen, prev = [], [], neck_state(k, n=0)
+            for tt in times:
+                m = count(tt)
+                seen.append(m)
+                st = neck_state(k, n=m)
+                landed = m == nk[k]["n"]
+                if st != prev:
+                    out.append((tt, ROLL if landed else 0.0, st))
+                    prev = st
+                if landed:
+                    assert seen == sorted(seen), (k, seen)       # it only counts up
+                    return out, seen
+            raise AssertionError(("the count never lands", k))
 
         def dent_state(k):
             r = self.dent[k]
             return dict(gap=("GAP", self.dent_gap_label(k), 0),
                         steps=("STEPS TO ESCAPE", fmt(r["n"]), amber_chars(fmt(r["n"]), r["pi_digits_steps"])),
                         prod=("STEPS × √GAP", r["times_sqrt_gap"], r["pi_chars"]))
+        self.t_land = {}                                         # when each count-up lands (its final roll starts)
         keys = [(-1.0, 0.0, neck_state(9))]
-        keys.append((ZOUT[0], ROLL, dict(gap=("GAP", "1", 0), steps=("STEPS TO ESCAPE", "0", 0),
-                                         prod=("STEPS × GAP", "0", 0))))
-        for i, th in enumerate(HOP_T):
-            keys.append((th, 0.15, neck_state(0, landed=(i == 2), n=i + 1)))
-        for k, win, t_roll in ((1, G01, SLIDE1[0] + 0.25), (2, G001, SLIDE2[0])):
-            keys.append((t_roll, ROLL, neck_state(k, landed=False, n=0)))
-            assert t_roll + ROLL < win[0]
-            n_tot = nk[k]["n"]
-            for fr in range(int(math.ceil(win[0] * FPS)), int(math.ceil(win[1] * FPS)) + 1):
-                tt = fr / FPS
-                m = hops_shown(tt, win, n_tot)
-                keys.append((tt, 0.0, neck_state(k, landed=(m == n_tot), n=m)))
+        keys.append((ZOUT[0], ROLL, neck_state(0, n=0)))
+        for i, th in enumerate(HOP_LAND):                        # the rule: each hop is counted when it lands
+            keys.append((th, 0.15, neck_state(0, n=i + 1)))
+        assert HOP_LAND[-1] + 0.15 <= T_ROLL1
+        for k, win, t_roll in ((1, G01, T_ROLL1), (2, G001, T_ROLL2)):
+            keys.append((t_roll, ROLL, neck_state(k, n=0)))
+            assert t_roll + ROLL <= win[0] + 1e-9
+            ks, seen = countup(k, frames(win), lambda tt, win=win, n=nk[k]["n"]: hops_shown(tt, win, n))
+            assert seen[-1] == nk[k]["n"] and 0 <= ks[-1][0] - win[1] < 1 / FPS   # lands as the last hop is drawn
+            self.t_land[k] = ks[-1][0]
+            keys += ks
+        assert self.t_land[1] + ROLL + 0.2 <= T_ROLL2            # 33 holds, settled, before gap 0.01 rolls in
         for k, t0, t1 in DEC[:-1]:
             keys.append((t1, ROLL, neck_state(k)))
         # 10^-9: the counter starts from 0 and counts the steps of each snapshot as the lens builds the orbit up
         _, t0, t1 = DEC[-1]
-        keys.append((T9_RESET, ROLL, neck_state(9, landed=False, n=0)))
-        assert T9_RESET + ROLL < t0
-        seen = []
-        for fr in range(int(math.ceil(t0 * FPS)), int(math.ceil(t1 * FPS)) + 1):
-            tt = fr / FPS
-            m = self.snap_count(tt)
-            seen.append(m)
-            keys.append((tt, 0.0, neck_state(9, landed=(m == nk[9]["n"]), n=m)))
-        assert seen == sorted(seen) and seen[-1] == nk[9]["n"]
+        keys.append((T9_RESET, ROLL, neck_state(9, n=0)))
+        assert T9_RESET + ROLL <= t0
+        ks, seen = countup(9, frames((t0, t1)), self.snap_count)
+        assert seen[-1] == nk[9]["n"]
         assert sorted(set(seen) - {0}) == self.snap_steps                 # every snapshot's count is shown
+        assert abs(ks[-1][0] - self.t_land9) < 1e-9                       # it lands where the scene thinks it does
+        self.t_land[9] = ks[-1][0]
+        keys += ks
         for k, tk in DENT_DEC:
             keys.append((tk, ROLL, dent_state(k)))
         keys.append((HUD_CHIP, ROLL, neck_state(8)))
@@ -1283,6 +1374,20 @@ def amber_segments(s, n_digits, rest_col):
     if na < len(s):
         out.append((s[na:], rest_col, False))
     return out
+
+
+TOP_FADE = cairo.LinearGradient(0, 630, 0, 690)   # transparent above the picture's top edge, opaque below
+TOP_FADE.add_color_stop_rgba(0, 0, 0, 0, 0)
+TOP_FADE.add_color_stop_rgba(1, 0, 0, 0, 1)
+
+
+def soft_top(ctx, draw):
+    """Run draw() into a group and paint it through TOP_FADE, so nothing it draws reaches the headline and HUD."""
+    ctx.push_group()
+    draw()
+    pat = ctx.pop_group()
+    ctx.set_source(pat)
+    ctx.mask(TOP_FADE)
 
 
 def pill_label(ctx, text, x, y, size, col, alpha, align="left", track=0.08, kind="bold"):

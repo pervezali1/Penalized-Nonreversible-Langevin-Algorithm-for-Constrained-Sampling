@@ -20,6 +20,7 @@ Outputs: <work>/mandel.json (every fact on screen), <work>/mandel.npz (orbits, p
 <work>/key_XX.npy (keyframes).
     python mandelsim.py <work>                      everything (launches the 240-bit checks that are missing)
     python mandelsim.py exact <neck|dent> <k> <dir>  one 240-bit check
+    python mandelsim.py extras <work>               only float_extras (the kit's float facts), into mandel.json
 """
 import json
 import math
@@ -332,6 +333,37 @@ def state_f64(cr, ci, steps):
 
 
 @nb.njit(cache=True)
+def esc_f64_alt(cr, ci, maxit):
+    """Plain float64, the same step written another way: x^2 - y^2 as (x + y)(x - y). Algebraically identical, but
+    it rounds differently."""
+    zr = 0.0
+    zi = 0.0
+    n = 0
+    while n < maxit:
+        r2 = zr * zr
+        i2 = zi * zi
+        if r2 + i2 > 4.0:
+            return n
+        zi_new = 2.0 * zr * zi + ci
+        zr = (zr + zi) * (zr - zi) + cr
+        zi = zi_new
+        n += 1
+    return -1
+
+
+@nb.njit(cache=True)
+def state_f64_alt(cr, ci, steps):
+    """esc_f64_alt's z after `steps` steps (for the bit-for-bit comparison with Python floats)."""
+    zr = 0.0
+    zi = 0.0
+    for _ in range(steps):
+        zi_new = 2.0 * zr * zi + ci
+        zr = (zr + zi) * (zr - zi) + cr
+        zi = zi_new
+    return zr, zi
+
+
+@nb.njit(cache=True)
 def esc_c128(c, maxit):
     """Plain float64 again, written with complex numbers: z = z*z + c (a second implementation)."""
     z = 0j
@@ -536,6 +568,7 @@ def main(work):
     assert neck[8]["n"] == 314159266 and dent[6]["n"] == 3141591
     facts["float64"] = dict(neck_k=8, neck_n=int(f_neck8), neck_right=neck[8]["n"], dent_k=12, dent_n=int(f_dent12),
                             dent_right=dent[6]["n"])
+    float_extras(facts, neck[8]["n"])
 
     # ------------------------------------------------------------- the tan collapse (dent orbits on the real line)
     tan = {}
@@ -605,8 +638,65 @@ def main(work):
     print(f"done in {time.time() - t00:.0f}s", flush=True)
 
 
+ALT_MAXIT = 10 ** 11                            # how far the rewritten float loop is followed
+
+
+def float_extras(facts, neck_n8):
+    """Two more facts about the plain-float failures, for the posting kit.
+    (1) The wrong count depends on how the step is written: the textbook loop (x^2 - y^2 + a, 2xy + b) gives
+        facts['float64']['neck_n']; writing x^2 - y^2 as (x + y)(x - y) gives another answer (-1: no escape within
+        ALT_MAXIT steps).
+    (2) Where the error comes from. At the neck, 10^-8 is stored almost exactly and the right count survives the stored
+        c (double-double from the stored c), so the steps go wrong. At the dent, 1/4 + 10^-12 is not a double: the
+        nearest one is 1/4 + 18014 * 2^-54, and that point really takes the float count (240-bit fixed point and
+        double-double agree), so there the error comes from storing c."""
+    fl = facts["float64"]
+    zr, zi = 0.0, 0.0                                        # 10^5 steps bit for bit against Python floats (no FMA)
+    for _ in range(10 ** 5):
+        zr, zi = (zr + zi) * (zr - zi) + (-0.75), 2.0 * zr * zi + 1e-8
+    assert state_f64_alt(-0.75, 1e-8, 10 ** 5) == (zr, zi)
+    t = time.time()
+    n_alt = esc_f64_alt(-0.75, 1e-8, ALT_MAXIT)
+    print("float64, x^2 - y^2 as (x+y)(x-y):", n_alt, f"{time.time() - t:.0f}s", flush=True)
+    assert n_alt != fl["neck_n"] and n_alt != neck_n8, n_alt
+    fl["neck_alt_n"] = int(n_alt)
+    fl["neck_alt_maxit"] = ALT_MAXIT
+    g8 = Fraction(1e-8)
+    assert abs(g8 / Fraction(1, 10 ** 8) - 1) < Fraction(1, 2 ** 53)       # 2.1e-17 relative: half an ulp at most
+    n8 = esc_dd(-0.75, 0.0, 1e-8, 0.0, 10 ** 10)
+    assert n8 == neck_n8, n8
+    fl["neck_stored_c_dd_n"] = int(n8)
+    c12 = 0.25 + 1e-12
+    gap12 = Fraction(c12) - Fraction(1, 4)
+    assert gap12 == Fraction(18014, 2 ** 54), gap12
+    n_ex, m_out, m_in = esc_exact(fx(Fraction(c12)), 0, 10 ** 8)   # c12 is dyadic: exact in fixed point
+    n_dd = esc_dd(c12, 0.0, 0.0, 0.0, 10 ** 9)
+    assert n_ex == n_dd == fl["dent_n"] and m_out > 1e-3 and m_in > 1e-3, (n_ex, n_dd, m_out, m_in)
+    fl["dent_stored_gap_e12"] = f"{float(gap12) * 1e12:.5f}"
+    assert fl["dent_stored_gap_e12"] == "0.99998"
+    fl["dent_stored_c_exact_n"] = int(n_ex)
+    fl["dent_stored_c_dd_n"] = int(n_dd)
+    print("float64 extras:", {k: v for k, v in fl.items()}, flush=True)
+
+
+def extras(work):
+    """Add float_extras to an existing mandel.json (the rest of the sim is unchanged)."""
+    path = os.path.join(work, "mandel.json")
+    with open(path) as fh:
+        facts = json.load(fh)
+    neck8 = next(d["n"] for d in facts["neck"] if d["k"] == 8)
+    assert neck8 == facts["float64"]["neck_right"] == 314159266
+    float_extras(facts, neck8)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(facts, fh, indent=1)
+    os.replace(tmp, path)
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 5 and sys.argv[1] == "exact":
         run_exact(sys.argv[2], int(sys.argv[3]), sys.argv[4])
+    elif len(sys.argv) >= 3 and sys.argv[1] == "extras":
+        extras(os.path.abspath(sys.argv[2]))
     else:
         main(os.path.abspath(sys.argv[1]))

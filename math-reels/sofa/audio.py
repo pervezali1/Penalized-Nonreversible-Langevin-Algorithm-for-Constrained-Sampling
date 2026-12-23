@@ -1,5 +1,6 @@
 """Sonification for the sofa reel, every sound driven by the scene's data. A sine whose pitch follows the AREA the HUD
-shows (1.0000 -> 220 Hz, 2.2195 -> 440 Hz, gliding between values); a soft rasp whose loudness follows how much area
+shows (1.0000 -> 220 Hz, 2.2195 -> 440 Hz, gliding between values; higher while the telephone's block is in and while
+the slab is carved down from 3.2732, about 800 Hz at most); a soft rasp whose loudness follows how much area
 each frame carves away (the bite out of Hammersley's block, then the hallway turning round the slab); a wooden thunk
 as each named shape finishes its turn; a ratchet tick each time the optimiser's AREA counter steps; a major chord
 when Gerver's outline snaps onto the computed edge; a low bell on 2024; a warm drone under the last turn, on integer
@@ -21,8 +22,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import importlib.util  # noqa: E402
 
-from scene import (CV_TURN, DUR, FIN_CAM, FPS, GV_DROP, H90, HM_BITE, N_FRAMES, OPT, R_SUB, WIPE,  # noqa: E402
-                   Scene, carve_cols, fmt4)
+from scene import (CV_TURN, DUR, FIN_CAM, FPS, GV_DROP, H90, HM_BITE, N_FRAMES, OPT, WIPE,  # noqa: E402
+                   Scene, build_stage, fmt4)
 
 sys.path.insert(0, os.path.join(ROOT, "pendulum"))
 _spec = importlib.util.spec_from_file_location("pend_audio", os.path.join(ROOT, "pendulum", "audio.py"))
@@ -110,35 +111,20 @@ def swoosh(rng, seconds, level, lo=400, hi=3500):
 
 
 def carved_per_frame(sc):
-    """Area cut away by each frame: the bite out of the block, then each frame of the hallway's turn round the slab."""
+    """Area cut away by each frame: the bite out of the block, then each frame of the hallway's turn round the slab
+    (the sim's area after each wall position, the same numbers the HUD counts down)."""
     cut = np.zeros(N_FRAMES)
-    rr = 2 / math.pi
-    m = sc.ham_n * R_SUB
-    xs = np.linspace(sc.P_ham[-1, 0] - 1, 1, 8001)
-    xs = 0.5 * (xs[1:] + xs[:-1])
-    dx = xs[1] - xs[0]
-    areas = {}
-
-    def area_at(J):
-        if J not in areas:
-            lo, hi = carve_cols(sc.P_ham, sc.ham_n, R_SUB, xs, J)
-            areas[J] = float(np.sum(np.clip(hi - lo, 0, None)) * dx)
-        return areas[J]
-
-    from textkit import smooth
+    ca = sc.carve_areas
     for f in range(N_FRAMES):
         te = eff(f / FPS)
         tp = eff(((f - 1) % N_FRAMES) / FPS)
         if HM_BITE[0] <= te <= HM_BITE[1] + 1 / FPS:
-            b1 = smooth((te - HM_BITE[0]) / (HM_BITE[1] - HM_BITE[0]))
-            b0 = smooth((tp - HM_BITE[0]) / (HM_BITE[1] - HM_BITE[0]))
-            cut[f] = 0.5 * math.pi * rr * rr * (b1 * b1 - b0 * b0)
+            b1, b0 = build_stage(te)[2], build_stage(tp)[2]
+            cut[f] = sc.meta["ham_bite"] * (b1 * b1 - b0 * b0)
         if CV_TURN[0] <= te <= CV_TURN[1] + 1 / FPS:
-            J1 = int(math.floor(m * min(1.0, (te - CV_TURN[0]) / (CV_TURN[1] - CV_TURN[0])) + 1e-9))
-            J0 = int(math.floor(m * max(0.0, min(1.0, (tp - CV_TURN[0]) / (CV_TURN[1] - CV_TURN[0]))) + 1e-9))
-            cut[f] = area_at(J0) - area_at(J1)
-    assert abs(area_at(0) - (2 - sc.P_ham[-1, 0])) < 1e-3 and abs(area_at(m) - sc.meta["hammersley_160"]) < 2e-3
-    assert np.all(cut >= -1e-12)
+            cut[f] = ca[sc.carve_J(tp)] - ca[sc.carve_J(te)]
+    assert abs(ca[0] - (2 - sc.P_ham[-1, 0])) < 1e-9 and abs(ca[-1] - sc.meta["hammersley_160"]) < 1e-12
+    assert np.all(cut >= -1e-12) and abs(cut.sum() - (sc.meta["ham_bite"] + ca[0] - ca[-1])) < 1e-9
     return cut
 
 
@@ -147,16 +133,23 @@ def render(data_path, out_wav, events_json=None):
     rng = np.random.default_rng(79)
     mix = np.zeros((NS, 2))
 
-    # 1. a sine on the HUD's AREA: 1.0000 -> 220 Hz, 2.2195 -> 440 Hz (exponential in between), gliding
+    # 1. a sine on the HUD's AREA: 1.0000 -> 220 Hz, 2.2195 -> 440 Hz (exponential), gliding; it overshoots while
+    # the block fills (2.8440) and while the slab is carved down from 3.2732
     area = np.array([sc.hud_area(f) for f in range(N_FRAMES)])
     a_top = float(fmt4(sc.meta["computer"]))
     hz = 220.0 * 2 ** ((area - 1.0) / (a_top - 1.0))
-    assert abs(hz.min() - 220.0) < 1e-9 and abs(hz.max() - 440.0) < 1e-9, (hz.min(), hz.max())
+    keys = [sc.hud_key(f / FPS) for f in range(N_FRAMES)]
+    named = np.array([k not in ("build", "carve") for k in keys])
+    assert abs(hz.min() - 220.0) < 1e-9 and abs(hz[named].max() - 440.0) < 1e-9, (hz.min(), hz[named].max())
+    assert abs(area.max() - float(fmt4(sc.meta["carve_slab"]))) < 1e-12, area.max()
     lhz = A.onepole_circ_fast(circ_interp(np.log(hz)), 0.09)
-    moving = np.r_[np.abs(np.diff(area, append=area[0])) > 0].astype(float)
-    swell = A.onepole_circ_fast(circ_interp(moving), 0.35)
+    # it swells while the optimiser climbs (not while the telephone is built or the slab carved: the rasp leads
+    # there), and is eased above 440 Hz so that the overshoot stays soft
+    moving = (np.abs(np.diff(area, append=area[0])) > 0) & named
+    swell = A.onepole_circ_fast(circ_interp(moving.astype(float)), 0.35)
+    soft = np.minimum(1.0, 440.0 / np.exp(lhz)) ** 0.5
     ph = np.cumsum(integer_cycles(2 * math.pi * np.exp(lhz) / SR))
-    sine = (np.sin(ph) + 0.18 * np.sin(2 * ph)) * (db(-33) + db(-27) * np.clip(swell * 3, 0, 1))
+    sine = (np.sin(ph) + 0.18 * np.sin(2 * ph)) * (db(-33) + db(-27) * np.clip(swell * 3, 0, 1)) * soft
     mix += np.stack([sine, sine], 1)
 
     # 2. the rasp: band-limited noise, loudness following the area carved away per frame

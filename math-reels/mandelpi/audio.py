@@ -21,8 +21,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import importlib.util  # noqa: E402
 
-from scene import (CHIP_T, DEC, DENT_DEC, DENT_FLY, DUR, END_LENS, FPS, G001, G01, HIST_T, HOP_T,  # noqa: E402
-                   HUD_END, LENS_OUT, TAN_T, WIPE, ZIN1, ZIN2)
+from scene import (CHIP_T, DEC, DENT_DEC, DENT_FLY, DUR, END_LENS, FPS, G001, G01, HIST_T,  # noqa: E402
+                   HOP_LAND, HUD_END, LENS_OUT, T9_RESET, TAN_T, WIPE, ZIN1, ZIN2)
 
 sys.path.insert(0, os.path.join(ROOT, "pendulum"))
 _spec = importlib.util.spec_from_file_location("pend_audio", os.path.join(ROOT, "pendulum", "audio.py"))
@@ -55,10 +55,13 @@ def place(buf, clip, t0):
 
 
 def tick(freq, level, pan, tau_=0.012):
+    """A soft tick: a 2 ms raised-cosine attack (a sharper one makes the AAC encoder overshoot), and the 2.7x partial
+    only while it stays below about 5.4 kHz."""
     n = int(0.06 * SR)
     t = np.arange(n) / SR
-    out = (np.sin(2 * math.pi * freq * t) + 0.4 * np.sin(2 * math.pi * 2.7 * freq * t)) * np.exp(-t / tau_)
-    out *= np.minimum(1, t / 0.0005) * level
+    part = 0.4 if freq <= 2000 else 0.0
+    out = (np.sin(2 * math.pi * freq * t) + part * np.sin(2 * math.pi * 2.7 * freq * t)) * np.exp(-t / tau_)
+    out *= np.where(t < 0.002, 0.5 - 0.5 * np.cos(np.pi * t / 0.002), 1.0) * level
     L, R = math.cos((pan + 1) * math.pi / 4), math.sin((pan + 1) * math.pi / 4)
     return np.stack([out * L, out * R], 1)
 
@@ -92,7 +95,7 @@ def render(data_path, out_wav, events_json=None):
     mix = np.zeros((NS, 2))
     # ---------------------------------------------------------------- the hops of the drawn orbits
     o0 = d["neck_orbit_0"]
-    for i, th in enumerate(HOP_T):                         # gap 1: z1, z2, z3 (escaped)
+    for i, th in enumerate(HOP_LAND):                      # gap 1: z1, z2, z3 (escaped), as each hop lands
         pan = float(np.clip((o0[0, i + 1] + 0.5) * 1.5, -0.9, 0.9))
         place(mix, tick(700 * 1.25 ** i, db(-16), pan, 0.03), th)
     for k, win in ((1, G01), (2, G001)):
@@ -130,7 +133,7 @@ def render(data_path, out_wav, events_json=None):
         f0 = 500.0 * 2 ** (math.log10(st) / 4.0)
         place(mix, tick(f0, db(-22), 0.6 * math.sin(1.7 * i)), ts)
     prev = 0
-    lands = [(0, HOP_T[2]), (1, G01[1]), (2, G001[1])] + [(k, t1) for k, _, t1 in DEC[:-1]] + [(9, t_snap[-1])]
+    lands = [(0, HOP_LAND[2]), (1, G01[1]), (2, G001[1])] + [(k, t1) for k, _, t1 in DEC[:-1]] + [(9, t_snap[-1])]
     for k, t_land in lands:
         cur = neck[k]["pi_digits_steps"]
         if cur > prev:
@@ -140,6 +143,7 @@ def render(data_path, out_wav, events_json=None):
         prev = max(prev, cur)
     assert prev == 9
     place(mix, A.impact(rng) * 0.22, t_snap[-1])
+    place(mix, A.pluck(130.81, 0.45, 0.0), T9_RESET)       # the counter starts again from 0 for gap 10^-9
     prev = 0
     for k, t_land in DENT_DEC:                              # the dent: the same melody an octave lower
         cur = dent[k]["pi_digits_steps"]

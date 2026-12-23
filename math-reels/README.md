@@ -1151,6 +1151,58 @@ accepted proof since 1937. `python collatzsim.py steps <n>` answers comments exa
 | Cover | `collatz/output/cover.png` |
 | Posting kit | [`collatz/POSTING.md`](collatz/POSTING.md) |
 
+## Reel 78 — *Move one sun by 0.0001. A DIFFERENT sun gets thrown out.* (Burrau's three-body problem, dark theme, no narration, 30 s)
+
+Burrau's problem from 1913, computed (`threebody/tbsim.py`). Suns of mass 3, 4 and 5 start at rest on a 3-4-5
+triangle, with only Newtonian gravity, in a plane. A 6th-order logarithmic-Hamiltonian leapfrog takes 231,409 steps to
+t = 80 and keeps the energy to 5 parts in a billion. After 20 close passes (the closest: suns 4 and 5, 0.000414 apart at
+t = 15.83), the lightest sun is thrown out at t = 62.4, and suns 4 and 5 leave as a pair with e = 0.989. Start sun 3 at
+(1.0001, 3) instead and sun 4 is thrown out (t = 56.3), at all five step sizes tried. Then a map of 243,000 universes:
+sun 3 starts on each point of a 540 × 450 grid, and each universe is run twice, at steps 0.1 and 0.05, up to t = 300.
+Results: sun 3 out 45%, sun 4 out 14%, sun 5 out 3%, can't call 18%, still dancing 20%. The two runs agree on 97% of
+quick ejections and 75% of slow ones. Rerunning 2,400 of the universes with steps 10 times finer shrinks the white
+from 18% to 8% of them, but doesn't remove it. `threebody/kitcheck.py` recomputes every number the kit quotes.
+
+| Output | Where |
+| --- | --- |
+| Reel | `threebody/output/threebody_reel.mp4` (30 s, 1080×1920, 60 fps) |
+| Cover | `threebody/output/cover.png` |
+| Posting kit | [`threebody/POSTING.md`](threebody/POSTING.md) |
+
+## Reel 79 — *Biggest sofa round a corner? Mathematicians spent 58 years on it.* (the moving-sofa problem, dark theme, no narration, 30 s)
+
+Moser's moving-sofa problem from 1966, computed by carving (`sofa/sofasim.py`). Hold the sofa still, turn the hallway
+round it, and keep whatever no wall touches; areas come from 100,000 vertical slices. First the square (1.0000) and the
+pivoting half-disc (π/2 = 1.5708). Then Hammersley's 1968 telephone, built live (1.5708 → 2.8440 → 2.2074) and carved
+from a 3.2732 slab by 640 wall positions: 2.2074134 at 320 checkpoints, against the exact 2.2074161. Next, L-BFGS-B
+bends a free turn through 320 checkpoints using the exact gradient. It takes 997 steps, from 2.2003 to 2.2195224, and
+lands on Gerver's 18-piece sofa (2.21953166887, built from Romik's 2018 closed form): slid 0.0228 along the hallway,
+its outline is within 0.3 px of Gerver's. That is 41.3% more than the half-disc. Ends on Baek's 119-page proof
+(arXiv 2411.19826, 2024), which is still in peer review.
+
+| Output | Where |
+| --- | --- |
+| Reel | `sofa/output/sofa_reel.mp4` (30 s, 1080×1920, 60 fps) |
+| Cover | `sofa/output/cover.png` |
+| Posting kit | [`sofa/POSTING.md`](sofa/POSTING.md) |
+
+## Reel 80 — *π is hiding in the Mandelbrot set (3,141,592,655 steps).* (escape counts, dark theme, no narration, 30 s)
+
+Escape counts for z → z² + c starting from z₀ = 0 (`mandelpi/mandelsim.py`). Each count is computed in double-double
+(106-bit) arithmetic and re-run in 240-bit fixed point. Just above the neck (c = −3/4 + i·gap) the counts are 3, 33,
+315, … and 3,141,592,655 at gap 10⁻⁹, so steps × gap = 3.141592655, π to 8 decimals; the counts for gaps 1 to 10⁻⁸
+match OEIS A097486. At the dent (c = 1/4 + gap) it's steps × √gap: 3,141,592,652 steps at gap 10⁻¹⁸, all but 1,999 of
+them within 0.001 of ½. A lens shows each orbit's log-density tightening into a cross. A tan panel shows the rescaled
+dent orbits closing in on one branch of tan, which is π wide. History: Boll spotted it in 1991, the dent was proved in
+2001 (Klebanoff), and a proof for the neck was posted in 2025 (arXiv 2505.07138, a preprint). An honesty chip shows
+the textbook loop in 64-bit floats giving 7,853,981,629 at gap 10⁻⁸ instead of 314,159,266.
+
+| Output | Where |
+| --- | --- |
+| Reel | `mandelpi/output/mandelpi_reel.mp4` (30 s, 1080×1920, 60 fps) |
+| Cover | `mandelpi/output/cover.png` |
+| Posting kit | [`mandelpi/POSTING.md`](mandelpi/POSTING.md) |
+
 ### Build (reel 01)
 
 ```bash

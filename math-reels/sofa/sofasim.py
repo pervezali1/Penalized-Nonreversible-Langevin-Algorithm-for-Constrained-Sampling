@@ -28,6 +28,7 @@ from scipy.optimize import minimize
 
 R_SUB = 4                         # wall checks per path interval
 M_OPT = 100_000                   # vertical slices for the area
+M_FINE = 1_000_000                # slices for the kit's 7-decimal Hammersley figures (slice error ~1e-9)
 NOISE, SEED = 1e-3, 2             # the optimiser's start: Hammersley's path + 0.1% Gaussian noise, rng seed 2
 HAM_EXACT = math.pi / 2 + 2 / math.pi
 GERVER = 2.21953166887197         # Gerver's constant (Romik 2018: 2.21953166887197...)
@@ -482,6 +483,56 @@ def profile(P, n, r, M):
     return xs, los, his
 
 
+@nb.njit(cache=True)
+def carve_steps(P, n, r, M):
+    """The area left after the walls at fine angles 1..J (and the corner's path up to fine angle J), for J = 0..n r:
+    the hallway turning round the slab one wall position at a time, exactly the shapes the scene draws (its
+    carve_cols with the same J). Same slices as area_grad, so the last value is the full carving's area."""
+    m = n * r
+    X, Y, tn, ct, av, bu, kk, ww = _fine(P, n, r)
+    yn = P[n, 1]
+    xa = P[n, 0] - 1.0
+    dxs = (1.0 - xa) / M
+    px = np.empty(M)
+    hi = np.empty(M)
+    lo = np.empty(M)
+    for s in range(M):
+        px[s] = xa + (s + 0.5) * dxs
+        hi[s] = min(1.0, 1.0 + yn)
+        lo[s] = max(0.0, yn)
+    out = np.empty(m + 1)
+    for J in range(m + 1):
+        if J >= 1:
+            if J <= m - 1:                                  # the walls at fine angle J
+                for s in range(M):
+                    v = av[J] + tn[J] * px[s]
+                    if v < hi[s]:
+                        hi[s] = v
+                    u = bu[J] - ct[J] * px[s]
+                    if u < hi[s]:
+                        hi[s] = u
+                    dx = px[s] - X[J]
+                    g = Y[J] + tn[J] * dx if dx < 0 else Y[J] - ct[J] * dx
+                    if g > lo[s]:
+                        lo[s] = g
+            j = J - 1                                       # the corner's path from fine angle J - 1 to J
+            x0 = X[j]
+            x1 = X[j + 1]
+            if x0 != x1:
+                for s in range(M):
+                    if (x0 - px[s]) * (x1 - px[s]) <= 0.0:
+                        g = Y[j] + (px[s] - x0) / (x1 - x0) * (Y[j + 1] - Y[j])
+                        if g > lo[s]:
+                            lo[s] = g
+        a = 0.0
+        for s in range(M):
+            L = hi[s] - lo[s]
+            if L > 0:
+                a += L
+        out[J] = a * dxs
+    return out
+
+
 def ham(n):
     """Hammersley's path: the corner runs round a circle of radius 2/pi centred at (-2/pi, 0) in the sofa frame."""
     rr = 2 / np.pi
@@ -712,7 +763,18 @@ def main(out):
     err = {n: HAM_EXACT - a for n, a in a_ham.items()}
     assert all(0 < e < 2e-4 for e in err.values()) and abs(err[160] - 1.0849e-5) < 2e-7, err
     assert 3.5 < err[160] / err[320] < 4.6, err           # the error falls like 1 / checkpoints^2
-    print("square", a_sq, "half-disc", a_half, "Hammersley", a_ham, flush=True)
+    # the same carvings at 1,000,000 slices, for the kit's 7-decimal figures: the 100,000-slice sums carry a slice
+    # error of about 6e-8, so the ladder of errors is quoted from these
+    a_ham_f = {n: area_grad(ham(n), n, R_SUB, M_FINE)[0] for n in (40, 80, 160, 320)}
+    err_f = {n: HAM_EXACT - a for n, a in a_ham_f.items()}
+    assert all(abs(a_ham_f[n] - a_ham[n]) < 2e-7 for n in a_ham), (a_ham_f, a_ham)
+    assert all(3.95 < err_f[n] / err_f[2 * n] < 4.05 for n in (40, 80, 160)), err_f
+    # Hammersley's construction as the scene builds it: the half-disc (pi/2), plus a 4/pi x 1 block, minus a half-disc
+    # of radius 2/pi (area 2/pi)
+    ham_block, ham_bite = (4 / math.pi) * 1.0, 0.5 * math.pi * (2 / math.pi) ** 2
+    assert abs(math.pi / 2 + ham_block - ham_bite - HAM_EXACT) < 1e-15 and abs(ham_bite - 2 / math.pi) < 1e-15
+    assert abs(a_ham_f[320] - HAM_EXACT) < 3e-6 and f"{math.pi / 2 + ham_block:.4f}" == "2.8440"
+    print("square", a_sq, "half-disc", a_half, "Hammersley", a_ham, "at 1e6 slices", a_ham_f, flush=True)
 
     # Gerver's sofa from Romik's constants
     x0 = gerver_x(0.0)[0][0]
@@ -837,6 +899,13 @@ def main(out):
     f = (j - k * R_SUB) / R_SUB
     walls = np.stack([(1 - f) * Ph[k, 0] + f * Ph[k + 1, 0], (1 - f) * Ph[k, 1] + f * Ph[k + 1, 1],
                       0.5 * np.pi * j / m], 1)
+    # ... and the area left after each of them (the HUD counts it down during the carving): from the slab
+    # [x_n - 1, 1] x [0, 1], area 2 + 4/pi, to the telephone
+    carve = carve_steps(Ph, 160, R_SUB, M_OPT)
+    slab = 2 + 4 / math.pi
+    assert abs(carve[0] - slab) < 1e-9 and abs(carve[-1] - a_ham[160]) < 1e-12, (carve[0], carve[-1], a_ham[160])
+    assert np.all(np.diff(carve) <= 0.0) and len(carve) == m + 1
+    assert f"{carve[0]:.4f}" == "3.2732" and f"{carve[-1]:.4f}" == "2.2074"
 
     pct = lambda a: 100 * (a / a_half[320] - 1)             # noqa: E731
     years = dict(moser=1966, hammersley=1968, gerver=1992, baek=2024)
@@ -844,6 +913,9 @@ def main(out):
         square=a_sq, half_disc=a_half[320], half_disc_160=a_half[160], pi_2=math.pi / 2,
         hammersley=a_ham[320], hammersley_160=a_ham[160], hammersley_40=a_ham[40], hammersley_80=a_ham[80],
         hammersley_exact=HAM_EXACT, hammersley_err={str(n): e for n, e in err.items()},
+        hammersley_fine={str(n): a for n, a in a_ham_f.items()}, hammersley_err_fine={str(n): e for n, e in err_f.items()},
+        slices_fine=M_FINE, ham_block=ham_block, ham_bite=ham_bite, ham_built=math.pi / 2 + ham_block,
+        carve_slab=float(carve[0]), carve_end=float(carve[-1]),
         computer_160=a160, computer=a320, computer_gap=g_area - a320,
         gerver=g_area, gerver_carved={str(n): v for n, v in g_carve.items()}, gerver_richardson=g_rich,
         gerver_pieces=len(pieces), gerver_curved=15, gerver_straight=3, gerver_end_x=xg_n,
@@ -868,7 +940,7 @@ def main(out):
     assert f"{a_sq:.4f}" == "1.0000" and f"{a_half[320]:.4f}" == "1.5708" and f"{a_ham[320]:.4f}" == "2.2074"
     assert f"{a320:.4f}" == "2.2195" and f"{g_area:.5f}" == "2.21953"
     np.savez_compressed(out, iter_paths=runs[320]["paths"], iter_areas=ar320, rounds=runs[320]["rounds"],
-                        path160=runs[160]["paths"][-1], areas160=runs[160]["areas"], walls=walls,
+                        path160=runs[160]["paths"][-1], areas160=runs[160]["areas"], walls=walls, carve_areas=carve,
                         gerver_poly=g_poly[::20], gerver_shift=g_shift, gerver_breaks=np.cumsum([len(p[1]) - 1 for p in pieces]) // 20,
                         computer_poly=c_poly[::10], hammersley_poly=h_poly[::10], half_poly=d_poly[::10],
                         gerver_path_t=np.linspace(0, np.pi / 2, 2001), gerver_path=gerver_x(np.linspace(0, np.pi / 2, 2001))[0])

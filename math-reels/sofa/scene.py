@@ -38,6 +38,7 @@ BIG = 9.0
 EVERY = 4                                         # one wall copy in 4 of Hammersley's 640 (8 of 1,280)
 LINE_W = (0.34, 0.38)                             # their weights (outer, inner)
 WALL_LEN = 3.0                                    # how much of each wall the carving lines show
+WALL_X = (-2.28, 1.0, 0.12)                       # ... only over the slab's x-range (sofa units), fading outside it
 H90 = math.pi / 2
 
 # ---------------------------------------------------------------- timeline (effective time te, seconds)
@@ -59,6 +60,8 @@ FIN_HALL = (25.85, 26.3)                                     # the hallway fades
 TURN_T0, TURN_T1 = 26.35, 27.35                              # the final turn eases in, then runs at a steady rate
 OMEGA = (math.pi / 4) / ((TURN_T1 - TURN_T0) / 2 + DUR - TURN_T1)   # so that it is at 45 degrees at t = 30.0
 HUD_ROLL = 0.35
+SPLIT_JOIN = 0.3                                             # the half-disc's glow eases from one piece to two
+GLINT = (22.95, 25.4)                                        # a glint runs once round Gerver's 18 pieces (Baek beat)
 CHIP = (150, 1340, 820, 64)                                  # chip: text left, values right edge, first baseline, row step
 BAND = (560, 1640)                                           # rows the sofa-frame layers can touch
 
@@ -107,6 +110,29 @@ def final_tau(te):
     if te <= TURN_T1:
         return OMEGA * (te - TURN_T0) ** 2 / (2 * (TURN_T1 - TURN_T0))
     return OMEGA * ((TURN_T1 - TURN_T0) / 2 + te - TURN_T1)
+
+
+def build_stage(te):
+    """Hammersley's build at rest at the corner, each part as a fraction of its final size: how far the halves have
+    parted (to 4/pi), how high the block has risen from the outer wall (to 1), the bite's radius (to 2/pi)."""
+    sp = smooth((te - HM_SPLIT[0]) / (HM_SPLIT[1] - HM_SPLIT[0]))
+    blk = smooth((te - HM_BLOCK[0]) / (HM_BLOCK[1] - HM_BLOCK[0]))
+    bite = smooth((te - HM_BITE[0]) / (HM_BITE[1] - HM_BITE[0]))
+    return sp, blk, bite
+
+
+def smooth_arr(u):
+    u = np.clip(u, 0.0, 1.0)
+    return u * u * (3 - 2 * u)
+
+
+def wall_window(cam):
+    """Column weights for the carving lines: 1 over the slab's x-range, fading to 0 just outside it (beyond the slab
+    the walls cut nothing, and their fans would run off the screen)."""
+    ox, _, s = cam
+    x = (np.arange(W) + 0.5 - ox) / s
+    x0, x1, r = WALL_X
+    return (smooth_arr((x - (x0 - r)) / r) * smooth_arr(((x1 + r) - x) / r)).astype(np.float32)
 
 
 # ---------------------------------------------------------------- rasterising
@@ -238,6 +264,7 @@ class Scene:
         self.iter_paths = d["iter_paths"]
         self.iter_areas = d["iter_areas"]
         self.walls = d["walls"]                                     # Hammersley's 640 wall positions (x, y, tau)
+        self.carve_areas = d["carve_areas"]                         # ... and the area left after each of them
         self.n_opt = self.iter_paths.shape[1] - 1
         self.k_first = m["k_first"]
         self.half = m["half_disc"]
@@ -261,7 +288,13 @@ class Scene:
         ox, oy, s = CAM_SOFA
         self.col_x = (self.cols + 0.5 - ox) / s
         self.tel_lo, self.tel_hi = carve_cols(self.P_ham, self.ham_n, R_SUB, self.col_x, self.ham_n * R_SUB)
+        self.win_sofa = wall_window(CAM_SOFA)
+        # Gerver's outline by arc length (for the glint that runs round its 18 pieces)
+        seg = np.hypot(*np.diff(np.vstack([self.poly_ger, self.poly_ger[:1]]), axis=0).T)
+        self.ger_s = np.r_[0.0, np.cumsum(seg)]
         self._opt_schedule()
+        self._build_schedule()
+        self._carve_schedule()
         self.cues = self._cues()
         self._check_cues()
 
@@ -291,6 +324,35 @@ class Scene:
             return self.k_first
         return self.opt_k.get(f, len(self.iter_areas) - 1)
 
+    def build_area(self, blk, bite):
+        """Area of Hammersley's sofa as built so far: the half-disc, plus the block risen to height blk (4/pi wide),
+        minus the bite of radius (2/pi) bite (a half-disc, area (2/pi) bite^2), from the sim's pi/2, 4/pi and 2/pi."""
+        m = self.meta
+        return m["pi_2"] + m["ham_block"] * blk - m["ham_bite"] * bite * bite
+
+    def _build_schedule(self):
+        """The AREA the HUD counts while the telephone is built (from the split at 8.35 s to 9.7 s; the label has
+        rolled to HAMMERSLEY before the block starts to rise at 8.95 s): in every frame exactly the area of the shape
+        drawn in that frame (checked against the formula and the drawn mask's pixels in _check_cues)."""
+        f0, f1 = int(math.ceil(HM_SPLIT[0] * FPS - 1e-9)), int(round(HM_TURN[0] * FPS))
+        self.build_str = {f: fmt4(self.build_area(*build_stage(f / FPS)[1:])) for f in range(f0, f1 + 1)}
+
+    def carve_J(self, te):
+        """How many of Hammersley's 640 wall positions the turning hallway has passed at te."""
+        m = self.ham_n * R_SUB
+        u = (te - CV_TURN[0]) / (CV_TURN[1] - CV_TURN[0])
+        return int(math.floor(m * min(max(u, 0.0), 1.0) + 1e-9))
+
+    def _carve_schedule(self):
+        """The AREA and VS HALF-DISC the HUD counts down during the carving: in every frame exactly the area left by
+        the walls drawn in that frame (the sim's area after each wall position)."""
+        ca = self.carve_areas
+        assert len(ca) == self.ham_n * R_SUB + 1
+        self.carve_str = {}
+        for f in range(int(round(CV_IN[0] * FPS)), int(round(OPT[0] * FPS))):
+            J = self.carve_J(f / FPS)
+            self.carve_str[f] = (fmt4(ca[J]), fmt_pct(100 * (ca[J] / self.half - 1)))
+
     # ------------------------------------------------------------ text
 
     def _cues(self):
@@ -300,7 +362,7 @@ class Scene:
                 (f"Mathematicians spent {m['years_open']} years on it.", "dbold", 48, AMBER, 398, 1)]
         return [
             (0.0, 2.35, hook, 0, 6, "none"),
-            (2.75, 5.15, [(f"Hallway {m['hallway_width']:.0f} wide. No lifting.", "black", 66, WHITE, 312, 1),
+            (2.9, 5.2, [(f"Hallway {m['hallway_width']:.0f} wide. No lifting.", "black", 66, WHITE, 312, 1),
                          (f"A square slides round: area {m['square']:.0f}.", "dbold", 50, CYAN, 400, 1)], 8, 6, "pop"),
             (5.3, 7.75, [("A half-disc pivots on the corner:", "black", 60, WHITE, 312, 1),
                          (f"area π/2 = {fmt4(m['half_disc'])}.", "dbold", 52, CYAN, 400, 1)], 8, 6, "pop"),
@@ -348,6 +410,39 @@ class Scene:
                                                     (None, None, None)]
         assert strip(self._hud_cols("ham", 0)) == [("SHAPE", "HAMMERSLEY", "1968"), ("AREA", "2.2074", None),
                                                    ("VS HALF-DISC", "+40.5%", None)]
+        # the build: 1.5708 (the half-disc) up to 2.8440 (plus the block) and down to 2.2074 (minus the bite)
+        b0, b1 = min(self.build_str), max(self.build_str)
+        assert strip(self._hud_cols("build", b0)) == [("SHAPE", "HAMMERSLEY", "1968"), ("AREA", "1.5708", None),
+                                                      (None, None, None)]
+        assert strip(self._hud_cols("build", b1)) == [("SHAPE", "HAMMERSLEY", "1968"), ("AREA", "2.2074", None),
+                                                      (None, None, None)]
+        bv = [self.build_str[f] for f in range(b0, b1 + 1)]
+        k_top = int(round(HM_BLOCK[1] * FPS))
+        assert bv[k_top - b0] == fmt4(m["ham_built"]) == "2.8440" and max(bv, key=float) == "2.8440"
+        assert all(float(q) >= float(p) for p, q in zip(bv[:k_top - b0], bv[1:k_top - b0 + 1]))
+        assert all(float(q) <= float(p) for p, q in zip(bv[k_top - b0:], bv[k_top - b0 + 1:]))
+        assert bv[0] == fmt4(m["half_disc"]) and bv[-1] == fmt4(m["hammersley_exact"]) == fmt4(m["hammersley"])
+        for f in range(b0, b1 + 1):                         # the whole list, against pi/2 + (4/pi) h - (2/pi) b^2
+            _, blk, bite = build_stage(f / FPS)
+            assert self.build_str[f] == fmt4(math.pi / 2 + 4 / math.pi * blk - 2 / math.pi * bite * bite), f
+        for te in (HM_BLOCK[0] + 0.1, HM_BLOCK[1], HM_BITE[0] + 0.2, HM_BITE[1]):    # second method: the pixels
+            cov = self._build_mask(te, CAM_SOFA).sum() / CAM_SOFA[2] ** 2
+            a = self.build_area(*build_stage(te)[1:])
+            assert abs(cov / a - 1) < 2e-3, (te, cov, a)
+        # the carving: the slab's 3.2732 counted down, wall by wall, to the telephone's 2.2074
+        c0, c1 = min(self.carve_str), max(self.carve_str)
+        assert strip(self._hud_cols("carve", c0)) == [("SHAPE", "HAMMERSLEY", "1968"), ("AREA", "3.2732", None),
+                                                      ("VS HALF-DISC", "+108.4%", None)]
+        assert strip(self._hud_cols("carve", c1)) == [("SHAPE", "HAMMERSLEY", "1968"), ("AREA", "2.2074", None),
+                                                      ("VS HALF-DISC", "+40.5%", None)]
+        cv = [float(self.carve_str[f][0]) for f in range(c0, c1 + 1)]
+        assert all(q <= p for p, q in zip(cv, cv[1:])) and self.carve_J(c1 / FPS) == self.ham_n * R_SUB
+        assert self.carve_str[c0][0] == fmt4(m["carve_slab"]) and self.carve_str[c1][0] == fmt4(m["carve_end"])
+        xs = np.linspace(self.P_ham[-1, 0] - 1, 1, 40001)
+        xs, dx = 0.5 * (xs[1:] + xs[:-1]), xs[1] - xs[0]
+        for J in (0, 80, 160, 320, 480, 640):                 # second method: the scene's own carving, 40,000 slices
+            lo, hi = carve_cols(self.P_ham, self.ham_n, R_SUB, xs, J)
+            assert abs(np.sum(np.clip(hi - lo, 0, None)) * dx - self.carve_areas[J]) < 2e-5, J
         f0, f1 = min(self.opt_str), max(self.opt_str)
         assert strip(self._hud_cols("opt", f0)) == [("SHAPE", "COMPUTER", "320 CHECKPOINTS"), ("AREA", "2.2075", None),
                                                     ("VS HALF-DISC", "+40.5%", None)]
@@ -482,8 +577,9 @@ class Scene:
         g.fill()
 
     @staticmethod
-    def _path(ctx, pts, close):
-        ctx.new_path()
+    def _path(ctx, pts, close, new=True):
+        if new:
+            ctx.new_path()
         ctx.move_to(pts[0, 0], pts[0, 1])
         for x, y in pts[1:]:
             ctx.line_to(x, y)
@@ -500,13 +596,21 @@ class Scene:
         buf = np.ndarray((H, surf.get_stride()), np.uint8, surf.get_data())[:, :W]
         return buf.astype(np.float32) / 255
 
-    def _glow_body(self, emis_r, mask, alpha, heat=1.0, cut=None):
+    @staticmethod
+    def _heat_of(mask):
+        """0 at the edge of the (binary) shape rising to 1 about 52 px inside it."""
+        dist = cv2.distanceTransform((mask > 0.5).astype(np.uint8), cv2.DIST_L2, 3)
+        return np.clip(dist / 52.0, 0, 1) ** 0.85
+
+    def _glow_body(self, emis_r, mask, alpha, heat=1.0, cut=None, join=None):
         """A white-hot core fading to a cyan rim (by distance from the edge), from a coverage mask; `cut` is
-        coverage drawn in another colour instead."""
+        coverage drawn in another colour instead. `join` = (mask2, w) blends the core with mask2's by w, so that a
+        shape splitting in two eases between the two glows instead of jumping."""
         if alpha <= 0:
             return
-        dist = cv2.distanceTransform((mask > 0.5).astype(np.uint8), cv2.DIST_L2, 3)
-        u = np.clip(dist / 52.0, 0, 1) ** 0.85
+        u = self._heat_of(mask)
+        if join is not None and join[1] > 0:
+            u = (1 - join[1]) * u + join[1] * self._heat_of(join[0])
         body = mask if cut is None else np.clip(mask - cut, 0, 1)
         lum = (0.07 + 0.36 * u * heat) * alpha * body
         cyan = np.array(srgb_to_linear(rgb(CYAN)), np.float32)
@@ -590,39 +694,52 @@ class Scene:
         rr = 2 / math.pi
         return tau, (-rr + rr * math.cos(2 * tau), rr * math.sin(2 * tau))
 
+    def _build_mask(self, te, cam, closed=False):
+        """Coverage of Hammersley's sofa as built at te (sofa frame, one fill so that abutting pieces leave no seam):
+        the two quarter discs, the block risen from the outer wall so far, minus the bite so far. `closed` fills the
+        whole gap between the halves instead of the block."""
+        rr = 2 / math.pi
+        sp, blk, bite = build_stage(te)
+        sep = 2 * rr * sp
+        ang = np.linspace(0, H90, 90)
+        right = np.vstack([[[0, 0]], np.stack([np.cos(ang), np.sin(ang)], 1)])
+        left = np.vstack([np.stack([-np.sin(ang) - sep, np.cos(ang)], 1), [[-sep, 0]]])
+        surf = cairo.ImageSurface(cairo.FORMAT_A8, W, H)
+        ctx = cairo.Context(surf)
+        ctx.set_antialias(cairo.ANTIALIAS_BEST)
+        ctx.new_path()
+        for pts in (right, left):
+            self._path(ctx, cam_xy(pts, cam), True, new=False)
+        h = 1.0 if closed else blk
+        if h > 0 and sep > 0:
+            self._path(ctx, cam_xy(np.array([[0, 1 - h], [-sep, 1 - h], [-sep, 1], [0, 1]], float), cam), True,
+                       new=False)
+        ctx.fill()
+        if bite > 0:
+            ctx.set_operator(cairo.OPERATOR_CLEAR)
+            ox, oy, s = cam
+            ctx.new_sub_path()
+            ctx.arc(ox + s * (-rr), oy, s * rr * bite, 0, 2 * math.pi)
+            ctx.fill()
+        surf.flush()
+        return np.ndarray((H, surf.get_stride()), np.uint8, surf.get_data())[:, :W].astype(np.float32) / 255
+
     def _hammersley(self, g, emis_r, te, cam):
         rr = 2 / math.pi
         if te < HM_TURN[0]:
-            # the build, at rest at the corner: a half-disc splits, the halves part by 4/pi, a block fills the gap,
-            # and a half-disc of radius 2/pi is bitten out
+            # the build, at rest at the corner: a half-disc splits, the halves part by 4/pi, a block rises from the
+            # outer wall to fill the gap, and a half-disc of radius 2/pi is bitten out. The shape is always drawn
+            # solid (its AREA on the HUD is exactly what is drawn); as the halves part, the glow eases from one
+            # piece to two over SPLIT_JOIN instead of jumping
             al = smooth((te - HM_IN[0]) / (HM_IN[1] - HM_IN[0]))
-            sep = 2 * rr * smooth((te - HM_SPLIT[0]) / (HM_SPLIT[1] - HM_SPLIT[0]))
-            blk = smooth((te - HM_BLOCK[0]) / (HM_BLOCK[1] - HM_BLOCK[0]))
-            bite = smooth((te - HM_BITE[0]) / (HM_BITE[1] - HM_BITE[0]))
+            sp, blk, bite = build_stage(te)
+            sep = 2 * rr * sp
             ang = np.linspace(0, H90, 90)
-            right = np.vstack([[[0, 0]], np.stack([np.cos(ang), np.sin(ang)], 1)])
-            left = np.vstack([np.stack([-np.sin(ang) - sep, np.cos(ang)], 1), [[-sep, 0]]])
-            surf = cairo.ImageSurface(cairo.FORMAT_A8, W, H)
-            ctx = cairo.Context(surf)
-            ctx.set_antialias(cairo.ANTIALIAS_BEST)
-            for pts in (right, left):
-                self._path(ctx, cam_xy(pts, cam), True)
-                ctx.fill()
-            if blk > 0:
-                bx = cam_xy(np.array([[-sep, 0], [0, 0], [0, 1], [-sep, 1]], float), cam)
-                ctx.set_source_rgba(0, 0, 0, blk)
-                self._path(ctx, bx, True)
-                ctx.fill()
-            if bite > 0:
-                ctx.set_operator(cairo.OPERATOR_CLEAR)
-                ox, oy, s = cam
-                ctx.new_sub_path()
-                ctx.arc(ox + s * (-rr), oy, s * rr * bite, 0, 2 * math.pi)
-                ctx.fill()
-            surf.flush()
-            mask = np.ndarray((H, surf.get_stride()), np.uint8, surf.get_data())[:, :W].astype(np.float32) / 255
-            self._glow_body(emis_r, mask, al)
-            # edges: the two quarter circles (cyan), the flat top of the block (cyan), the bite (magenta)
+            mask = self._build_mask(te, cam)
+            wj = 1 - smooth((te - HM_SPLIT[0]) / SPLIT_JOIN)
+            join = (self._build_mask(te, cam, closed=True), wj) if (0 < wj < 1 and sep > 0) else None
+            self._glow_body(emis_r, mask, al, join=join)
+            # edges: the two quarter circles (cyan), the bottom of the block (cyan), the bite (magenta)
             ox, oy, s = cam
             g.set_line_width(3)
             g.set_source_rgba(*rgb(CYAN), al)
@@ -631,7 +748,7 @@ class Scene:
             self._path(g, cam_xy(np.stack([-np.sin(ang) - sep, np.cos(ang)], 1), cam), False)
             g.stroke()
             if blk > 0:
-                g.set_source_rgba(*rgb(CYAN), al * blk)
+                g.set_source_rgba(*rgb(CYAN), al * min(1.0, 6 * blk))
                 self._path(g, cam_xy(np.array([[-sep, 1], [0, 1]], float), cam), False)
                 g.stroke()
             g.set_source_rgba(*rgb(MAGENTA), al)
@@ -667,17 +784,16 @@ class Scene:
     # ------------------------------------------------------------ the carving (sofa frame)
 
     def _carving(self, g, emis_r, te, cam):
-        m = self.ham_n * R_SUB
         u = (te - CV_TURN[0]) / (CV_TURN[1] - CV_TURN[0])
         tau = H90 * min(max(u, 0.0), 1.0)
-        J = int(math.floor(m * tau / H90 + 1e-9))
+        J = self.carve_J(te)                        # the HUD's AREA is the sim's area after exactly these J walls
         al = smooth((te - CV_IN[0]) / (CV_IN[1] - CV_IN[0]))
         lo, hi = carve_cols(self.P_ham, self.ham_n, R_SUB, self.col_x, J)
         self._profile_body(g, emis_r, lo, hi, cam, al)
         # the walls already passed: faint additive lines
         if J > 0:
             pts = self.walls[EVERY:J + 1:EVERY]
-            self._wall_lines(emis_r, pts, cam, LINE_W[0] * al, LINE_W[1] * al)
+            self._wall_lines(emis_r, pts, cam, al)
         # the hallway now, bright
         if u <= 1.0 + 0.4 / (CV_TURN[1] - CV_TURN[0]):
             rr = 2 / math.pi
@@ -692,15 +808,22 @@ class Scene:
                 self._path(g, cam_xy(arc, cam), False)
                 g.stroke()
 
-    def _wall_lines(self, emis_r, pts, cam, w_out, w_in):
+    def _wall_lines(self, emis_r, pts, cam, alpha):
+        """The walls at the corner positions pts as 1 px additive lines (dense fans glow), over the slab's x-range
+        only; alpha scales the light linearly, so that a fade takes the dense fans down with the rest."""
+        if alpha <= 0:
+            return
         so, si = wall_segments(pts, cam)
         bo = np.zeros((H, W), np.float32)
         bi = np.zeros((H, W), np.float32)
         wu_lines(bo, so.astype(np.float64), 1.0)
         wu_lines(bi, si.astype(np.float64), 1.0)
+        win = self.win_sofa if cam == CAM_SOFA else wall_window(cam)
         cyan = np.array(srgb_to_linear(rgb(CYAN)), np.float32)
         mag = np.array(srgb_to_linear(rgb(MAGENTA)), np.float32)
-        emis_r += (1 - np.exp(-w_out * bo))[..., None] * cyan + (1 - np.exp(-w_in * bi))[..., None] * mag
+        lo_ = (1 - np.exp(-LINE_W[0] * bo)) * (alpha * win)
+        li_ = (1 - np.exp(-LINE_W[1] * bi)) * (alpha * win)
+        emis_r += lo_[..., None] * cyan + li_[..., None] * mag
 
     def _profile_body(self, g, emis_r, lo, hi, cam, alpha, heat=1.0, edge=True, cut=None):
         """A carved sofa given on the pixel columns (sofa frame, no rotation): glowing body and edges."""
@@ -755,22 +878,28 @@ class Scene:
             return
         col_x = self.col_x if cam == CAM_SOFA else (self.cols + 0.5 - cam[0]) / cam[2]
         lo, hi = carve_cols(P, n, R_SUB, col_x, n * R_SUB)
-        # walls of this iterate (every other fine angle: 640 of the 1,280), fading after the optimiser stops
-        wa = al * (1 - 0.6 * smooth((te - OPT[1]) / 1.2)) * (1 - smooth((te - 22.6) / 0.8))
-        if wa > 0.01:
+        # walls of this iterate (one fine angle in 8: 160 of the 1,280), dimming after the optimiser stops
+        wa = al * (1 - 0.45 * smooth((te - OPT[1]) / 1.2)) * (1 - smooth((te - 22.6) / 0.8))
+        xf = smooth((te - OPT[0]) / 0.3)                # the carving's walls hand over to the iterate's
+        if wa > 0.004:
             pts = fine_points(P, n, R_SUB)[2 * EVERY:-1:2 * EVERY]
-            self._wall_lines(emis_r, pts, cam, LINE_W[0] * wa, LINE_W[1] * wa)
+            self._wall_lines(emis_r, pts, cam, wa * xf)
+            if xf < 1:
+                self._wall_lines(emis_r, self.walls[EVERY::EVERY], cam, wa * (1 - xf))
         # amber: sofa the computer has gained over the telephone (drawn instead of the white core there)
         ga = al * smooth((te - OPT[0]) / 0.4) * (1 - smooth((te - 22.6) / 0.8))
         gain = self.gain_cover(lo, hi, cam) if ga > 0 else np.zeros((BAND[1] - BAND[0], W), np.float32)
         assert ga == 0 or cam == CAM_SOFA
-        heat = 1.0 + 0.12 * math.sin(2 * math.pi * te / 2.4)
+        heat = 1.0 + 0.12 * math.sin(2 * math.pi * (te - OPT[0]) / 2.4)      # 1.0 at the hand-off, as in the carving
         self._profile_body(g, emis_r, lo, hi, cam, al, heat=heat, cut=gain * ga)
         if ga > 0:
             pulse = 1.0 + (0.3 * (0.5 + 0.5 * math.sin(2 * math.pi * (te - OPT[1]) / 1.6)) if te > OPT[1] else 0.0)
             amber = np.array(srgb_to_linear(rgb(AMBER)), np.float32)
             y0, y1 = BAND
-            emis_r[y0:y1] += (gain * 1.2 * ga * pulse)[..., None] * amber
+            # the gained slivers are only a few px wide: an amber halo a few px wider makes them read on a phone
+            # (the core stays exactly the gained area)
+            halo = cv2.GaussianBlur(gain, (0, 0), 3.5)
+            emis_r[y0:y1] += ((gain * 1.2 + halo * 2.2) * ga * pulse)[..., None] * amber
         # the corner's path (magenta)
         fp = fine_points(P, n, R_SUB)
         g.set_source_rgba(*rgb(MAGENTA), al * (0.9 if te < OPT[1] + 0.5 else 0.6))
@@ -794,11 +923,34 @@ class Scene:
         self._path(g, q, True)
         g.stroke()
         g.set_dash([])
-        # the 18 pieces' joints
+        # while the proof's status is on screen, a glint runs once round the 18 pieces (gentle motion, no numbers)
+        L = self.ger_s[-1]
+        v = (te - GLINT[0]) / (GLINT[1] - GLINT[0])
+        env = smooth(v / 0.12) * smooth((1 - v) / 0.12) if 0 < v < 1 else 0.0
+        s_g = L * smooth(v)
+        sig = 0.12
+        if env > 0:
+            ss = (s_g + np.linspace(-3 * sig, 3 * sig, 61)) % L
+            qs = np.stack([np.interp(ss, self.ger_s, np.r_[q[:, 0], q[0, 0]]),
+                           np.interp(ss, self.ger_s, np.r_[q[:, 1], q[0, 1]])], 1)
+            g.set_line_width(5)
+            for i in range(60):
+                if abs(ss[i + 1] - ss[i]) > 6 * sig:          # wrapping past the start
+                    continue
+                w = math.exp(-(((i + 0.5) / 60 * 6 - 3)) ** 2)
+                g.set_source_rgba(1, 1, 1, a_in * env * w)
+                g.move_to(*qs[i])
+                g.line_to(*qs[i + 1])
+                g.stroke()
+        # the 18 pieces' joints (each flares as the glint passes)
         for b in self.ger_breaks:
-            p = q[int(b) % len(q)]
+            i = int(b) % len(q)
+            p = q[i]
+            d = abs(s_g - self.ger_s[i]) % L
+            fl = env * math.exp(-(min(d, L - d) / 0.1) ** 2)
+            g.set_source_rgba(1, 1, 1, a_in * (0.9 + 0.1 * flash))
             g.new_sub_path()
-            g.arc(p[0], p[1], 4.5, 0, 2 * math.pi)
+            g.arc(p[0], p[1], 4.5 + 3.5 * fl, 0, 2 * math.pi)
             g.fill()
         # the chip: the computer's area and the largest gap between the two outlines
         ca = a_in * smooth((te - GV_DROP[1] - 0.2) / 0.3)
@@ -850,6 +1002,14 @@ class Scene:
         if key == "ham":
             return [("SHAPE", "HAMMERSLEY", str(yrs["hammersley"]), WHITE), ("AREA", fmt4(m["hammersley"]), None, WHITE),
                     ("VS HALF-DISC", fmt_pct(m["pct_hammersley"]), None, AMBER)]
+        if key == "build":
+            a_s = self.build_str.get(f, self.build_str[max(self.build_str)])
+            return [("SHAPE", "HAMMERSLEY", str(yrs["hammersley"]), WHITE), ("AREA", a_s, None, WHITE),
+                    (None, None, None, AMBER)]
+        if key == "carve":
+            a_s, p_s = self.carve_str.get(f, self.carve_str[max(self.carve_str)])
+            return [("SHAPE", "HAMMERSLEY", str(yrs["hammersley"]), WHITE), ("AREA", a_s, None, WHITE),
+                    ("VS HALF-DISC", p_s, None, AMBER)]
         if key == "opt":
             a_s, p_s = self.opt_str.get(f, self.opt_str[max(self.opt_str)])
             return [("SHAPE", "COMPUTER", f"{self.n_opt} CHECKPOINTS", WHITE), ("AREA", a_s, None, WHITE),
@@ -857,7 +1017,11 @@ class Scene:
         return [("SHAPE", "GERVER", str(yrs["gerver"]), WHITE), ("AREA", fmt4(m["gerver"]), None, WHITE),
                 ("VS HALF-DISC", fmt_pct(m["pct_gerver"]), None, AMBER)]
 
-    HUD_KEYS = [(0.0, "end"), (2.9, "square"), (5.3, "half"), (9.7, "ham"), (OPT[0], "opt"), (GV_DROP[1], "end")]
+    # the SHAPE rolls to HAMMERSLEY as the half-disc splits (its AREA then counts the build), the slab rolls in with
+    # the carving (its AREA counts down), the COMPUTER takes over at the optimiser, GERVER when his outline snaps on
+    HUD_KEYS = [(0.0, "end"), (2.9, "square"), (5.3, "half"), (HM_SPLIT[0], "build"), (HM_BITE[1], "ham"),
+                (CV_IN[0], "carve"), (OPT[0], "opt"), (GV_DROP[1], "end")]
+    LIVE = {"build": (1,), "opt": (1, 2)}          # counters that run on in place while the HUD rolls into them
 
     def _hud(self, ctx, f, t, te):
         keys = self.HUD_KEYS
@@ -867,17 +1031,17 @@ class Scene:
         cur = self._hud_cols(key, f)
         if i > 0 and t < tk + HUD_ROLL:
             prev = self._hud_cols(keys[i - 1][1], f)
-            self._hud_mix(ctx, prev, cur, (t - tk) / HUD_ROLL)
+            self._hud_mix(ctx, prev, cur, (t - tk) / HUD_ROLL, self.LIVE.get(key, ()))
         else:
             self._hud_mix(ctx, cur)
 
     def _hud_label(self, ctx, k, lab, dy=0.0, a=1.0):
         if not lab:
             return
-        font(ctx, "bold", 22)
+        font(ctx, "bold", 24)
         ctx.set_source_rgba(1, 1, 1, 0.55 * a)
-        w = tracked_width(ctx, lab, 0.14 * 22)
-        show_tracked(ctx, lab, HUD_X[k] - w if k == 2 else HUD_X[k], 470 + dy, 0.14 * 22)
+        w = tracked_width(ctx, lab, 0.14 * 24)
+        show_tracked(ctx, lab, HUD_X[k] - w if k == 2 else HUD_X[k], 470 + dy, 0.14 * 24)
 
     def _hud_value(self, ctx, k, val, colr, dy=0.0, a=1.0):
         if not val:
@@ -895,10 +1059,10 @@ class Scene:
     def _hud_note(self, ctx, k, sub, dy=0.0, a=1.0):
         if not sub:
             return
-        font(ctx, "bold", 22)
-        ctx.set_source_rgba(1, 1, 1, 0.7 * a)
-        w = tracked_width(ctx, sub, 0.06 * 22)
-        show_tracked(ctx, sub, HUD_X[k] - w if k == 2 else HUD_X[k], 584 + dy, 0.06 * 22)
+        font(ctx, "bold", 26)
+        ctx.set_source_rgba(1, 1, 1, 0.72 * a)
+        w = tracked_width(ctx, sub, 0.06 * 26)
+        show_tracked(ctx, sub, HUD_X[k] - w if k == 2 else HUD_X[k], 586 + dy, 0.06 * 26)
 
     @staticmethod
     def _roll(ctx, y0, y1, draw_old, draw_new, e):
@@ -912,9 +1076,10 @@ class Scene:
         draw_new(d * (1 - e))
         ctx.restore()
 
-    def _hud_mix(self, ctx, A, B=None, v=0.0):
+    def _hud_mix(self, ctx, A, B=None, v=0.0, live=()):
         """Draw the HUD columns A, flipping over to B by v (0..1). Whatever A and B share stays still; each changed
-        label, value or note rolls up inside its own band, so the HUD never blinks or empties."""
+        label, value or note rolls up inside its own band, so the HUD never blinks or empties. The values of the
+        columns in `live` are counters that carry on from A's value: they update in place instead of rolling."""
         if B is None or v <= 0 or v >= 1:
             for k, (lab, val, sub, colr) in enumerate(B if (B is not None and v >= 1) else A):
                 self._hud_label(ctx, k, lab)
@@ -927,9 +1092,12 @@ class Scene:
             if la == lb:
                 self._hud_label(ctx, k, la)
             else:
-                self._roll(ctx, 448, 478, lambda dy: self._hud_label(ctx, k, la, dy),
+                self._roll(ctx, 446, 478, lambda dy: self._hud_label(ctx, k, la, dy),
                            lambda dy: self._hud_label(ctx, k, lb, dy), e)
-            if (va, ca) == (vb, cb):
+            if k in live:
+                assert la == lb and ca == cb
+                self._hud_value(ctx, k, vb, cb)
+            elif (va, ca) == (vb, cb):
                 self._hud_value(ctx, k, va, ca)
             else:
                 self._roll(ctx, 490, 558, lambda dy: self._hud_value(ctx, k, va, ca, dy),
@@ -937,7 +1105,7 @@ class Scene:
             if sa == sb:
                 self._hud_note(ctx, k, sa)
             else:
-                self._roll(ctx, 562, 592, lambda dy: self._hud_note(ctx, k, sa, dy),
+                self._roll(ctx, 562, 594, lambda dy: self._hud_note(ctx, k, sa, dy),
                            lambda dy: self._hud_note(ctx, k, sb, dy), e)
 
     # ------------------------------------------------------------ headlines

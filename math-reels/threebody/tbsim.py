@@ -15,10 +15,13 @@ second, independent integrator (scipy DOP853, adaptive Runge-Kutta in physical t
 and 5 fixed, everything at rest, t_max = 300; every universe run twice, at h = 0.1 (pass A) and h = 0.05 (pass B).
 Called: both passes throw out the same sun and both conserve energy to |dE/E| < 1e-4. Can't call: both throw out a
 sun but not the same one, or either run fails the energy gate. Still dancing: either run has no escape by t = 300.
+(3) How much of that split is the map's coarse steps: a random sample of 2,400 of the universes rerun at steps 10
+times finer (0.01 and 0.005), same escape test, gate and classes.
 
-    python tbsim.py <out.npz>              everything (reuses <work>/pass_A.npz and pass_B.npz if present)
+    python tbsim.py <out.npz>              everything (reuses <work>/pass_A.npz, pass_B.npz, fine_sample.npz)
     python tbsim.py pass <work> A|B        one map pass (about 10 / 20 minutes on 4 free cores)
-    python tbsim.py test <work>            the 108 x 90 test window, both passes, compared with the concept run"""
+    python tbsim.py fine <work>            the fine-step sample (about 5 minutes on 4 free cores)
+    python tbsim.py test <work>            the 108 x 90 test window, both passes"""
 
 import json
 import math
@@ -31,6 +34,10 @@ import numpy as np
 
 SEQ6 = np.array([0.784513610477560, 0.235573213359357, -1.17767998417887, 1.31518632068391,
                  -1.17767998417887, 0.235573213359357, 0.784513610477560])
+# the same composition with its middle coefficient computed from the others (1 - 2 (w1 + w2 + w3)) instead of the
+# printed 15 digits: the two differ by about 4e-15, a check on how far an outcome rests on the last digits
+SEQ6_F = SEQ6.copy()
+SEQ6_F[3] = 1.0 - 2.0 * (SEQ6[0] + SEQ6[1] + SEQ6[2])
 _W4 = 1 / (2 - 2 ** (1 / 3))
 SEQ4 = np.array([_W4, 1 - 2 * _W4, _W4])          # the 4th-order triple jump (the cross-check)
 MASS = (3.0, 4.0, 5.0)
@@ -47,7 +54,7 @@ R_ESC, K_ESC = 10.0, 5.0
 T_HERO = 80.0
 CLOSE = 0.1
 QUICK = 30.0
-SCRATCH = "/tmp/claude-0/-home-user/4a284bd0-0fd8-5f01-9979-4a506afd6c1a/scratchpad"
+FINE_N, FINE_SEED, H_FINE = 2400, 777, (0.01, 0.005)
 
 
 def grid():
@@ -215,9 +222,54 @@ def run_pass(work, name):
           f"{np.mean(w == 1):.3%}, sun 5 {np.mean(w == 2):.3%}, none {np.mean(w < 0):.3%}", flush=True)
 
 
+@nb.njit(parallel=True, cache=True)
+def fate_points(px, py, h, tmax, seq):
+    """fate() for a list of starting points (sun 3 at (px[k], py[k]))."""
+    n = px.shape[0]
+    who = np.empty(n, np.int8)
+    tt = np.empty(n)
+    st = np.empty(n, np.int64)
+    de = np.empty(n)
+    for k in nb.prange(n):
+        w, t, s, e = fate(px[k], py[k], h, tmax, seq)
+        who[k] = w
+        tt[k] = t
+        st[k] = s
+        de[k] = e
+    return who, tt, st, de
+
+
+def fine_indices():
+    rng = np.random.default_rng(FINE_SEED)
+    return np.sort(rng.choice(NX * NY, FINE_N, replace=False))
+
+
+def run_fine(work):
+    """A random sample of FINE_N map universes rerun at the steps H_FINE (10 times finer than the map's), with the same
+    escape test, the same t_max and the same energy gate. Cached in <work>/fine_sample.npz."""
+    fp = f"{work}/fine_sample.npz"
+    if os.path.exists(fp):
+        d = dict(np.load(fp))
+        assert np.array_equal(d["idx"], fine_indices()) and tuple(d["h"]) == H_FINE
+        return d
+    idx = fine_indices()
+    xs, ys = grid()
+    iy, ix = np.divmod(idx, NX)
+    px, py = xs[ix].copy(), ys[iy].copy()
+    fate(1.0, 3.0, 0.1, 1.0, SEQ6)
+    nb.set_parallel_chunksize(2)
+    out = dict(idx=idx, h=np.array(H_FINE))
+    for k, h in enumerate(H_FINE):
+        t0 = time.time()
+        w, t, s, e = fate_points(px, py, h, T_MAX, SEQ6)
+        out.update({f"w{k}": w, f"t{k}": t, f"s{k}": s, f"d{k}": e})
+        print(f"fine sample, h = {h}: {FINE_N} universes in {time.time() - t0:.0f}s", flush=True)
+    np.savez(fp, **out)
+    return out
+
+
 def run_test(work):
-    """The 108 x 90 test of the production window (the concept stage's grid), both passes, compared with the
-    concept stage's own run of it."""
+    """The 108 x 90 test of the production window, both passes."""
     xs = np.linspace(X_LO, X_HI, 108)
     ys = np.linspace(Y_TOP, -6.83, 90)
     fate(1.0, 3.0, 0.1, 1.0, SEQ6)
@@ -231,14 +283,6 @@ def run_test(work):
         print(f"test pass {name}: {dt:.1f}s, {dt * 4 / who.size * 1000:.2f} ms per universe per core", flush=True)
     np.savez(f"{work}/test108.npz", xs=xs, ys=ys, wA=res["A"][0], tA=res["A"][1], dA=res["A"][3],
              wB=res["B"][0], tB=res["B"][1], dB=res["B"][3])
-    ref_p = f"{SCRATCH}/showrunner/tb_test108.npz"
-    if os.path.exists(ref_p):
-        ref = np.load(ref_p)
-        assert np.allclose(ref["xs"], xs) and np.allclose(ref["ys"], ys)
-        for name, (wk, tk) in (("A", ("w1", "t1")), ("B", ("w2", "t2"))):
-            same_w = np.mean(ref[wk] == res[name][0])
-            dtm = np.max(np.abs(ref[tk] - res[name][1]))
-            print(f"  vs concept run, pass {name}: same outcome {same_w:.4%}, max |dt| {dtm:.2e}")
     c = classify(res["A"][0], res["A"][1], res["A"][3], res["B"][0], res["B"][1], res["B"][3])
     n = c.size
     print("  test classes: " + ", ".join(f"{lab} {np.sum(c == k) / n:.1%}" for k, lab in enumerate(CLASS_NAMES)))
@@ -415,6 +459,8 @@ def hero_run(x3, label):
     m = np.array(MASS)
     j, kk = [p for p in range(3) if p != who]
     a, e, P = kepler(q[-1], v[-1], j, kk)
+    # the pair's osculating eccentricity at every step from the ejection to the end (the escaper still pulls a little)
+    e_after = [kepler(q[s], v[s], j, kk)[1] for s in range(k_esc, len(tr))]
     # the escaper relative to the pair's centre of mass, at the end of the trace
     M = m[j] + m[kk]
     c = (m[j] * q[-1, j] + m[kk] * q[-1, kk]) / M
@@ -429,7 +475,8 @@ def hero_run(x3, label):
                escape=dict(who=int(who), sun=int(MASS[who]), t=float(tt[k_esc]), step=int(k_esc)),
                close=[dict(t=t_, pair=[int(MASS[PAIRS[p][0]]), int(MASS[PAIRS[p][1]])], d=d_, d_sample=ds, k=k_)
                       for t_, p, d_, ds, k_ in ev],
-               pair=dict(suns=[int(MASS[j]), int(MASS[kk])], a=a, e=e, P=P, at=float(tt[-1])),
+               pair=dict(suns=[int(MASS[j]), int(MASS[kk])], a=a, e=e, P=P, at=float(tt[-1]),
+                         e_after_min=float(min(e_after)), e_after_max=float(max(e_after))),
                escaper=dict(dist=float(np.hypot(*rr)), speed=float(np.hypot(*vv)), v_inf=math.sqrt(2 * eps / mu),
                             energy=eps),
                last_within_3=last3)
@@ -570,7 +617,7 @@ def main(out, dev=False):
     work = os.path.dirname(os.path.abspath(out))
     t_start = time.time()
     facts = dict(model="Newtonian point masses in 2-D, G = 1, no radii, no collisions", masses=list(MASS),
-                 start=[list(p) for p in START], nudge=NUDGE,
+                 start=[list(p) for p in START], nudge=NUDGE, close_below=CLOSE, hero_t_end=T_HERO,
                  integrator="logarithmic-Hamiltonian leapfrog, Yoshida 6th-order composition, fixed fictitious step",
                  escape_test=dict(every_steps=CHECK, r_min=R_ESC, k_sep=K_ESC, moving_away=True, positive_energy=True))
 
@@ -590,13 +637,16 @@ def main(out, dev=False):
     tg = np.arange(0.0, T_HERO, 0.001)
     sep = separation(trH, trN, tg)
     split = {str(th): float(tg[np.argmax(sep > th)]) for th in (0.001, 0.01, 0.05, 0.1, 0.5)}
-    # the brief's values (computed at the concept stage with the same method), reproduced here
+    # the values the reel was planned around (an earlier run of the same method), reproduced here
     assert rH["escape"]["sun"] == 3 and f"{rH['escape']['t']:.2f}" == "62.45"
     assert rH["n_close"] == 40 and rH["n_close_below_001"] == 28
     assert best["pair"] == [4, 5] and f"{best['d']:.6f}" == "0.000414" and f"{best['t']:.2f}" == "15.83"
     assert f"{rH['last_within_3']:.2f}" == "60.36"
     p = rH["pair"]
     assert p["suns"] == [4, 5] and (f"{p['a']:.3f}", f"{p['e']:.4f}", f"{p['P']:.3f}") == ("0.552", "0.9887", "0.860")
+    # the kit: "it stays between 0.9886 and 0.9887 from the ejection to t = 80"
+    assert 0.9886 <= p["e_after_min"] <= p["e"] <= p["e_after_max"] < 0.9887 + 5e-5, (p["e_after_min"], p["e_after_max"])
+    assert (f"{p['e_after_min']:.4f}", f"{p['e_after_max']:.4f}") == ("0.9886", "0.9887")
     assert f"{rH['escaper']['speed']:.2f}" == "2.27" and rH["energy_err_end"] < 1e-11
     assert rN["escape"]["sun"] == 4 and f"{rN['escape']['t']:.2f}" == "56.36"
     assert f"{split['0.001']:.1f}" == "8.8" and f"{split['0.05']:.1f}" == "40.2"
@@ -628,6 +678,29 @@ def main(out, dev=False):
             sweep.append(row)
     tiny = [r for r in sweep if abs(r["nudge"]) <= 1e-7]
     assert all(r[h]["sun"] == 3 and 61.0 < r[h]["t"] < 64.0 for r in tiny for h in ("0.01", "0.005"))
+    # from 1e-6 to 0.01 every nudge changes the outcome: another sun, sun 3 at a time more than 1 away from the
+    # original's, or the two steps disagree (one of them may still be dancing at t = 300)
+    t_h = rH["escape"]["t"]
+    mid = [r for r in sweep if 1e-6 <= abs(r["nudge"]) <= 1e-2]
+    assert len(mid) == 10
+    for r in mid:
+        s1, s2 = r["0.01"]["sun"], r["0.005"]["sun"]
+        assert s1 != s2 or s1 != 3 or min(abs(r[h]["t"] - t_h) for h in ("0.01", "0.005")) > 1.0, r
+    # the three starts of the story with the middle Yoshida coefficient computed instead of printed: the story run
+    # and the +0.0001 twin keep their outcomes; -0.0001 rests on the last digits
+    coef = {}
+    for name, x3 in (("hero", START[0][0]), ("nudged", START[0][0] + NUDGE), ("minus", START[0][0] - NUDGE)):
+        coef[name] = {}
+        for h in (0.01, 0.005):
+            w, t, n, de = fate(x3, START[0][1], h, T_MAX, SEQ6_F)
+            coef[name][str(h)] = dict(sun=int(MASS[w]) if w >= 0 else None, t=float(t), energy_err=float(de))
+    for h in ("0.01", "0.005"):
+        assert coef["hero"][h]["sun"] == 3 and abs(coef["hero"][h]["t"] - steps["hero"][h]["t"]) < 1e-2
+        assert coef["nudged"][h]["sun"] == 4 and abs(coef["nudged"][h]["t"] - steps["nudged"][h]["t"]) < 1e-2
+    minus = next(r for r in sweep if r["nudge"] == -NUDGE)
+    assert minus["0.01"]["sun"] != minus["0.005"]["sun"]                      # the two steps disagree ...
+    assert any(coef["minus"][h]["sun"] != minus[h]["sun"] for h in ("0.01", "0.005"))   # ... and so do the digits
+    assert all(v["t"] > 120.0 for v in list(coef["minus"].values()) + [minus["0.01"], minus["0.005"]])
 
     # ---- second methods. (a) DOP853, adaptive Runge-Kutta in physical time (no regularisation): its energy error
     # stays near 1e-9 through the near-collisions, so it is a check on the close passes before the ejection and on
@@ -717,9 +790,18 @@ def main(out, dev=False):
     quick = both & (tA < QUICK)
     slow = both & (tA >= QUICK)
     agree = dict(
-        quick_n=int(quick.sum()), slow_n=int(slow.sum()),
+        quick_t=QUICK, quick_n=int(quick.sum()), slow_n=int(slow.sum()),
+        quick_same_n=int(np.sum(wA[quick] == wB[quick])), slow_same_n=int(np.sum(wA[slow] == wB[slow])),
         quick_same_sun=float(np.mean(wA[quick] == wB[quick])), slow_same_sun=float(np.mean(wA[slow] == wB[slow])),
         quick_called=float(np.mean(cls[quick] < 3)), slow_called=float(np.mean(cls[slow] < 3)))
+    assert agree["quick_n"] + agree["slow_n"] == int(both.sum()) == N - counts[4]
+    # whole percentages, rounded half up in integers: the screen shows these
+    pct_int = [(200 * c + N) // (2 * N) for c in counts]
+    called_int = (200 * sum(counts[:3]) + N) // (2 * N)
+    assert sum(pct_int) == 100 and called_int == sum(pct_int[:3])
+    agree_int = [(200 * agree[k + "_same_n"] + agree[k + "_n"]) // (2 * agree[k + "_n"]) for k in ("quick", "slow")]
+    for k, v in zip(("quick", "slow"), agree_int):
+        assert abs(v - 100 * agree[k + "_same_sun"]) <= 0.5
     # the hero's start: the cell it falls in, and the 5 x 5 block around it
     ci = int(round((START[0][0] - X_LO) / DXY))
     cj = int(round((Y_TOP - START[0][1]) / DXY))
@@ -733,6 +815,8 @@ def main(out, dev=False):
         t_max=T_MAX, h_A=H_A, h_B=H_B, e_gate=E_GATE, classes=list(CLASS_NAMES), counts=counts, pct=pct,
         pct_adjusted=adjusted, pct_exact=[100 * c / N for c in counts], called=called,
         called_pct_exact=100 * called / N, called_pct=round(sum(pct[:3]), 1),
+        pct_int=pct_int, called_pct_int=called_int, agree_int=agree_int,
+        same_sun_ungated=int(np.sum(both & (wA == wB))), gate_only=int(np.sum(both & (wA == wB) & ~gate)),
         agree=agree, gate_fail=int(gate_fail.sum()), disagree=int(np.sum(both & (wA != wB))),
         only_one_resolved=int(np.sum((wA >= 0) != (wB >= 0))), none_resolved=int(np.sum((wA < 0) & (wB < 0))),
         start_cell=dict(col=ci, row=cj, x=float(xs[ci]), y=float(ys[cj]), cls=int(cls[cj, ci]),
@@ -742,6 +826,59 @@ def main(out, dev=False):
         passA=dict(steps_mean=float(A["st"].mean()), energy_err_max=float(dA[wA >= 0].max())),
         passB=dict(steps_mean=float(B["st"].mean()), energy_err_max=float(dB[wB >= 0].max())),
     )
+    # ---- the map's coarse steps: a random sample rerun at steps 10 times finer, same test, gate and classes
+    if not dev:
+        fs = run_fine(work)
+        idx = fs["idx"]
+        iy, ix = np.divmod(idx, NX)
+        n = len(idx)
+        assert n == FINE_N and len(np.unique(idx)) == n
+        for k in range(8):                                    # the sample's starts are the map's own grid points
+            w, t, s_, e = fate(xs[ix[k]], ys[iy[k]], H_FINE[0], T_MAX, SEQ6)
+            assert w == fs["w0"][k] and t == fs["t0"][k]
+        c_fine = classify(fs["w0"], fs["t0"], fs["d0"], fs["w1"], fs["t1"], fs["d1"])
+        c_map = cls[iy, ix]
+
+        def groups(c):
+            return [int(np.sum(c < 3)), int(np.sum(c == 3)), int(np.sum(c == 4))]
+        g_fine, g_map, g_all = groups(c_fine), groups(c_map), [called, counts[3], counts[4]]
+        assert sum(g_fine) == sum(g_map) == n
+        # the sample is a fair one: at the map's steps it matches the whole map within 3 standard errors
+        for gm, ga in zip(g_map, g_all):
+            p = ga / N
+            assert abs(gm / n - p) < 3 * math.sqrt(p * (1 - p) / n), (gm, ga)
+        # finer steps call more and leave fewer can't-call universes; the difference is far outside chance (paired
+        # counts: can't call at the map's steps but not at the fine ones, against the other way round)
+        cc_out = int(np.sum((c_map == 3) & (c_fine != 3)))
+        cc_in = int(np.sum((c_map != 3) & (c_fine == 3)))
+        assert cc_out - cc_in > 3 * math.sqrt(cc_out + cc_in) and g_fine[0] > g_map[0]
+        assert g_fine[1] >= 0.03 * n                          # ... but the can't-call static does not vanish
+        col = c_map < 3
+        fine_facts = dict(
+            n=n, seed=FINE_SEED, h=list(H_FINE), groups_fine=g_fine, groups_map=g_map,
+            pct_fine=[100 * g / n for g in g_fine], pct_map=[100 * g / n for g in g_map],
+            se_fine=[100 * math.sqrt(g / n * (1 - g / n) / n) for g in g_fine],
+            counts_fine=[int(np.sum(c_fine == k)) for k in range(5)],
+            cant_map=int(np.sum(c_map == 3)), cant_to_called=int(np.sum((c_map == 3) & (c_fine < 3))),
+            cant_out=cc_out, cant_in=cc_in,
+            coloured_map=int(col.sum()), coloured_same=int(np.sum(col & (c_fine == c_map))),
+            coloured_other=int(np.sum(col & (c_fine < 3) & (c_fine != c_map))),
+            coloured_white=int(np.sum(col & (c_fine == 3))), coloured_navy=int(np.sum(col & (c_fine == 4))),
+            gate_fail_fine=int(np.sum((fs["w0"] >= 0) & (fs["w1"] >= 0) & ((fs["d0"] >= E_GATE) | (fs["d1"] >= E_GATE)))),
+            pct_int_fine=[(200 * g + n) // (2 * n) for g in g_fine],
+            pct_int_map=[(200 * g + n) // (2 * n) for g in g_map],
+            # the kit's percentages: tenths, rounded half up in integers
+            pct1_fine=[(2000 * g + n) // (2 * n) / 10 for g in g_fine],
+            pct1_map=[(2000 * g + n) // (2 * n) / 10 for g in g_map])
+        assert fine_facts["coloured_same"] + fine_facts["coloured_other"] + fine_facts["coloured_white"] + \
+            fine_facts["coloured_navy"] == fine_facts["coloured_map"]
+        for k in ("pct1_fine", "pct1_map"):
+            assert round(10 * sum(fine_facts[k])) == 1000, fine_facts[k]
+            assert all(abs(p - 100 * g / n) <= 0.05 + 1e-12 for p, g in
+                       zip(fine_facts[k], g_fine if k == "pct1_fine" else g_map))
+        print("fine sample:", json.dumps({k: v for k, v in fine_facts.items() if not k.startswith("se")}), flush=True)
+    else:
+        fine_facts = None
     # ---- (3) for the scene: thinned traces (the close-pass minima kept) and the map arrays
     kH = thin(trH, keep=[c["k"] for c in rH["close"]])
     kN = thin(trN, keep=[c["k"] for c in rN["close"]])
@@ -752,8 +889,10 @@ def main(out, dev=False):
         out, hero=trH[kH], nudged=trN[kN], cls=cls, tA=tA.astype(np.float32), tB=tB.astype(np.float32),
         dA=dA.astype(np.float32), dB=dB.astype(np.float32), wA=wA, wB=wB, xs=xs, ys=ys,
         sep_t=tg[::10], sep=sep[::10].astype(np.float32))
-    facts.update(hero=rH, nudged=rN, split=split, steps=steps, sweep=sweep, dop853=chk, map=m_facts,
-                 seconds=round(time.time() - t_start, 1), dev=dev)
+    coef["delta_w0"] = float(SEQ6_F[3] - SEQ6[3])
+    assert 3e-15 < abs(coef["delta_w0"]) < 5e-15                             # "about 4 x 10^-15"
+    facts.update(hero=rH, nudged=rN, split=split, steps=steps, sweep=sweep, coef_variant=coef, dop853=chk, map=m_facts,
+                 fine_sample=fine_facts, seconds=round(time.time() - t_start, 1), dev=dev)
     with open(out.replace(".npz", ".json"), "w") as fh:
         json.dump(facts, fh, indent=1, default=float)
     print(json.dumps(dict(counts=counts, pct=pct, adjusted=adjusted, agree=agree, block5=blk_counts,
@@ -764,6 +903,8 @@ def main(out, dev=False):
 if __name__ == "__main__":
     if sys.argv[1] == "pass":
         run_pass(os.path.abspath(sys.argv[2]), sys.argv[3])
+    elif sys.argv[1] == "fine":
+        run_fine(os.path.abspath(sys.argv[2]))
     elif sys.argv[1] == "test":
         run_test(os.path.abspath(sys.argv[2]))
     elif sys.argv[1] == "dev":
