@@ -1103,6 +1103,54 @@ theorem would mean no number ever crosses.
 | Cover | `robin/output/cover.png` |
 | Posting kit | [`robin/POSTING.md`](robin/POSTING.md) |
 
+## Reel 75 — *Two AI teams say they proved this: a + b = c.* (the abc conjecture, dark theme, no narration, 30 s)
+
+The abc conjecture, computed exhaustively (`abc/abcsim.py`). For a + b = c with no shared factor, compare c with the
+"prime product" rad(abc), the product of the distinct primes: 4 + 9 = 13 gives 78 (not a hit), 1 + 8 = 9 gives 6 (a
+hit), and below 100 there are 1,501 sums and 6 hits. Then every sum below 10^8: 1,519,817,738,182,953 sums (a totient
+sieve, cross-checked by the Dirichlet hyperbola recursion) and 8,987 hits (an exact pruned radical search, matched by
+brute force below 10^6), plotted as stars over the dust of all 1,039,343 sums within a factor of 100. The record,
+Reyssat's 2 + 3¹⁰·109 = 23⁵ (prime product 15,042, tilt 1.6299), and de Weger's runner-up (1.6260); a beam from the
+corner raised to tilt 1.627 leaves exactly one star lit. Ends on the December 2026 claimed proofs (Levent Alpöge with
+Claude, and OpenAI), neither peer reviewed.
+
+| Output | Where |
+| --- | --- |
+| Reel | `abc/output/abc_reel.mp4` (30 s, 1080×1920, 60 fps) |
+| Cover | `abc/output/cover.png` |
+| Posting kit | [`abc/POSTING.md`](abc/POSTING.md) |
+
+## Reel 76 — *The fire stopped. I added ONE tree. Now it burns right through.* (percolation, dark theme, no narration, 30 s)
+
+Site percolation on a 540 × 540 grid with a fixed random planting order (`forest/forestsim.py`). A toy forest shows
+the rules (lit along the top, fire spreads only to touching trees). With 174,308 trees, 16,408 burn (9.4%) and the
+fire dies 150 rows down; add tree number 174,309 and 92,541 burn (53.1%, 5.6 times as many), reaching the bottom at
+step 1,134, because it joins a 6,464-tree burned cluster to a 76,127-tree cluster that touches the bottom. Then 1,000
+random forests, each with its exact tipping count (union-find, every one re-checked by fire at n* − 1 and n*): 6 burn
+through at 58% trees, 938 at 60%, half by 59.3%; ours tips 865th. The kit gives Jacobsen's 59.2746…% for the endless
+grid.
+
+| Output | Where |
+| --- | --- |
+| Reel | `forest/output/forest_reel.mp4` (30 s, 1080×1920, 60 fps) |
+| Cover | `forest/output/cover.png` |
+| Posting kit | [`forest/POSTING.md`](forest/POSTING.md) |
+
+## Reel 77 — *Pick ANY number. It falls to 1. Nobody can prove it always will.* (Collatz, dark theme, no narration, 30 s)
+
+The Collatz map on every start from 1 to 10,000 in exact integers (`collatz/collatzsim.py`), drawn as one tree whose
+branches thicken with traffic: 6 in 8 steps, 27 climbing to 9,232 and falling in 111, then 21,664 numbers in one tree
+(849,666 steps in all; 9,663 peaks at 27,114,424). All 10,000 are released at once and counted home step by step:
+9,996 pass through 16, 9,400 through 5, and the last of 8 stragglers, 6,171, lands at step 261. Ends on the 2^71
+verification bound (Barina 2025), the July 2026 "disproof" that passed Lean's checker through a kernel bug, and no
+accepted proof since 1937. `python collatzsim.py steps <n>` answers comments exactly.
+
+| Output | Where |
+| --- | --- |
+| Reel | `collatz/output/collatz_reel.mp4` (30 s, 1080×1920, 60 fps) |
+| Cover | `collatz/output/cover.png` |
+| Posting kit | [`collatz/POSTING.md`](collatz/POSTING.md) |
+
 ### Build (reel 01)
 
 ```bash
