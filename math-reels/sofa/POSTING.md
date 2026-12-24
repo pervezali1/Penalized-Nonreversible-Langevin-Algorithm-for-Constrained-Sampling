@@ -6,7 +6,7 @@
   halfway round the corner (45°) at the loop point and keeps turning.
 * Cover: `output/cover.png`: the hook over Gerver's sofa mid-turn in the neon hallway, HUD GERVER 1992 | 2.2195 |
   +41.3%.
-* Computation: `sofasim.py` (the carving kernel, the optimiser runs, Gerver's sofa from Romik's closed form;
+* Computation: `sofasim.py` (the carving kernel, the optimiser runs, Gerver's sofa from Romik's formulas;
   `python build.py <workdir>` runs everything; from scratch the two optimiser runs take about 10 minutes each).
 
 ## What's on screen (all of it is computed)
@@ -41,7 +41,7 @@ over 100,000 vertical slices.
   that the telephone does not (it also gives some up at the ends: net gain 0.0121); the slivers are only a few
   pixels wide, so they carry a soft amber halo.
 * **It stops at 2.2195:** the run ends when a fresh restart of the optimiser gains less than 10⁻¹².
-* **Gerver, 1992:** built from Romik's closed form (2018): 18 pieces (3 straight, 15 curved), area 2.21953166887,
+* **Gerver, 1992:** built from Romik's formulas (2018): 18 pieces (3 straight, 15 curved), area 2.21953166887,
   matching the published 2.21953166887197. Second method: carving Gerver's own turn at 2,000 and 4,000 angles and
   extrapolating gives the same area to 9 decimals.
 * **The chip:** COMPUTER 2.21952, GERVER 2.21953, LARGEST GAP 0.3 PX: the largest distance between the computer's
@@ -64,13 +64,16 @@ over 100,000 vertical slices.
 * The proof: Jineon Baek posted "Optimality of Gerver's Sofa" (arXiv 2411.19826, November 2024, 119 pages). It has
   not been published in a journal; reports through 2026 say it is still under review. The reel says "posted" and
   "still in peer review". If it stands, Gerver's sofa is the largest.
-* From September to December 2026 several groups posted machine-checked formalizations of Baek's argument in the
-  Lean proof assistant, some of them largely machine-written and not yet reviewed in full by people. They report
-  small errors and gaps in the paper that, they say, do not break the main theorem. That is not journal acceptance,
+* From September to December 2026 at least three people posted machine-checked formalizations of Baek's argument in
+  the Lean proof assistant, at least one of them largely machine-written and not yet reviewed in full by people. They
+  report errors and gaps in the paper, which they filled in, and they say none of them break the main theorem. That
+  is not journal acceptance,
   so the reel and the caption still say "still in peer review".
 * History: Moser posed the problem in 1966 (SIAM Review); Hammersley's sofa is from 1968 (he also proved no sofa can
-  exceed 2√2); Gerver found his in 1992 (Geometriae Dedicata) and Romik gave it in closed form in 2018
-  (Experimental Mathematics). Before Baek, the best proven upper bound was 2.37 (Kallus and Romik, 2018).
+  exceed 2√2); Gerver found his in 1992 (Geometriae Dedicata), and in 2018 Romik derived it again from differential
+  equations and wrote out its turn in explicit formulas (Experimental Mathematics). Those formulas depend on constants
+  that have to be found numerically, so Gerver's area has no known closed form. Before Baek, the best proven upper
+  bound was 2.37 (Kallus and Romik, 2018).
 * The square slides and the half-disc pivots about the corner exactly as drawn; the telephone and the last turn
   follow their exact motions (Hammersley's corner circle; Gerver's turn from Romik's formulas, at a steady rate after
   an ease-in, 45° at the loop point). The glint that runs once round Gerver's outline during the 2024 headline is
@@ -133,9 +136,9 @@ when Gerver's outline snaps on; a low bell on 2024; a warm drone under the last 
 ## Replies to expect
 
 * "Is it proven now?" → not officially yet. Jineon Baek posted a 119-page proof in 2024 that Gerver's sofa is the
-  biggest, and it's still in journal peer review. In 2026 several groups checked his argument by computer in the
-  Lean proof assistant and report only small gaps that don't break it, but that isn't the same as peer review. If
-  it holds, the 58-year-old question is answered.
+  biggest, and it's still in journal peer review. In 2026 several people checked his argument by computer in the
+  Lean proof assistant. They report gaps and misprints in the paper, which they filled in, and say none of them break
+  it, but that isn't the same as peer review. If it holds, the question from 1966 is answered.
 * "So the computer proved it?" → no. It only searched turns through 320 checkpoints and landed on Gerver's sofa
   (2.2195). Finding a great sofa is easy compared with proving nothing beats it: that's what the 119 pages are for.
 * "Why not tilt it up on its end?" → the problem is flat: a 2D shape in a 2D hallway, slide and turn only.

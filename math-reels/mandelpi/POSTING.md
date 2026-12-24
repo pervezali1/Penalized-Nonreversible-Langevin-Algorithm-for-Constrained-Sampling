@@ -132,7 +132,7 @@ Title:
 Description:
 
 ```
-π in the Mandelbrot set, computed. Start at z = 0, repeat z → z² + c, and count the steps until |z| > 2. Just above the neck (c = -3/4 + gap·i): gap 0.1 takes 33 steps, gap 0.01 takes 315, and gap 10⁻⁹ takes 3,141,592,655, so steps × gap → π (8 decimals at 10⁻⁹). At the dent (c = 1/4 + gap) it's steps × √gap: 3,141,592,652 steps at gap 10⁻¹⁸. Why: near the dent the rescaled orbits follow a tan curve, and one branch of tan is π wide. Spotted by Dave Boll in 1991; the dent was proved in 2001 (Klebanoff), and a proof for the neck was posted in 2025 (a preprint, arXiv 2505.07138). Every count is computed in double-double (106-bit) arithmetic and re-checked in 240-bit fixed point; the textbook loop in ordinary 64-bit floats gets 7,853,981,629 at gap 10⁻⁸ instead of 314,159,266.
+π in the Mandelbrot set, computed. Start at z = 0, repeat z → z² + c, and count the steps until |z| is bigger than 2. Just above the neck (c = -3/4 + gap·i): gap 0.1 takes 33 steps, gap 0.01 takes 315, and gap 10⁻⁹ takes 3,141,592,655, so steps × gap → π (8 decimals at 10⁻⁹). At the dent (c = 1/4 + gap) it's steps × √gap: 3,141,592,652 steps at gap 10⁻¹⁸. Why: near the dent the rescaled orbits follow a tan curve, and one branch of tan is π wide. Spotted by Dave Boll in 1991; the dent was proved in 2001 (Klebanoff), and a proof for the neck was posted in 2025 (a preprint, arXiv 2505.07138). Every count is computed in double-double (106-bit) arithmetic and re-checked in 240-bit fixed point; the textbook loop in ordinary 64-bit floats gets 7,853,981,629 at gap 10⁻⁸ instead of 314,159,266.
 
 #math #pi #mandelbrot #shorts
 ```
@@ -171,3 +171,5 @@ wrong float count and a chime on the right one.
   journal yet. The dent was proved in 2001, in the journal *Fractals*.
 * "Does it work anywhere else?" → The 2025 preprint also covers c = −5/4, where the next bulb along pinches off, and
   its title is "Pi in the Mandelbrot set everywhere".
+* "I've seen 31,415,928 for gap 10⁻⁷." → Some older tables have that. We get 31,415,927 in both 106-bit and 240-bit
+  arithmetic, and that's the value in OEIS A097486.

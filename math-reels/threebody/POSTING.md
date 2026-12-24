@@ -95,7 +95,8 @@ G = 1, in a plane (a start at rest stays in its plane). Times are in the natural
   20 before the ejection, the closest 0.000414, e = 0.9887 and sun 3 out at t = 62.447; from the nudged start, sun 4
   out at t = 56.353.
 * e = 0.989 is the pair's osculating (two-body) eccentricity; it stays between 0.9886 and 0.9887 from the ejection
-  to t = 80 because sun 3 still pulls a little. We did not find it in the literature: it's from our run.
+  to t = 80 because sun 3 still pulls a little. Lousto and Zlochower (2008) give the same value, e ≈ 0.989, for this
+  pair.
 * History: Meissel suggested the problem (1893) and Burrau worked out its early motion by hand (1913). Szebehely and
   Peters carried it to the end on a computer in 1967: the lightest body escapes and the other two leave as a binary,
   with the closest approach near t = 15.83 at about 0.0004 (as restated by Valtonen, Mikkola and Pietilä, 1995). Our
@@ -188,3 +189,8 @@ resolving, and a rising Shepard tone runs under the zoom. The track is circular:
   with positive energy relative to them. It's a standard working test, not a proof that it never comes back.
 * "Is this the show's problem?" → same physics question: three bodies, gravity only. The reel computes the classic
   3-4-5 version.
+* "Didn't someone extend Sundman's series?" → Yes: around 1990 Qiudong Wang found a series for any number of bodies
+  that also covers starts like this one, but it is also far too slow to use. In practice you still compute step by
+  step.
+* "Isn't there a statistical solution now (Stone and Leigh, 2019)?" → It gives the odds of each outcome over many
+  starts, not which sun leaves from this one start, so you still have to compute it.

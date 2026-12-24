@@ -3,7 +3,7 @@ A square (area 1) slides round; a half-disc pivots on the corner (pi/2); Hammers
 half-disc, fills the gap and bites out a hole (pi/2 + 2/pi). Then the flip: hold the sofa still, turn the hallway
 round it, and cut away whatever a wall touches. A computer bends the turn to keep as much sofa as it can (L-BFGS-B on
 the corner's path, every iterate re-carved on screen) and stops at 2.2195, right on Gerver's sofa (1992), whose
-18-piece outline is built from Romik's closed form. The first 2.4 s continue the end of the loop.
+18-piece outline is built from Romik's formulas. The first 2.4 s continue the end of the loop.
     frame(f) -> uint8 1080x1920 RGB"""
 
 import json

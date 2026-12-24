@@ -11,7 +11,7 @@ must also stay above the corner's own path. The area is a sum over vertical slic
 inner-corner tent or corner-path chord), with its exact gradient, so L-BFGS-B can bend the path to keep as much sofa
 as possible. Checks: the square (pure translation) has area 1, the half-disc (a pure rotation about the corner) pi/2,
 Hammersley's 'telephone' pi/2 + 2/pi; the optimiser, started from Hammersley's path plus 0.1% noise, climbs to
-Gerver's sofa (1992), area 2.21953166887..., whose 18-piece outline is built here from Romik's closed form (2018).
+Gerver's sofa (1992), area 2.21953166887..., whose 18-piece outline is built here from Romik's formulas (2018).
 
     python sofasim.py run <n> <workdir>        one optimiser run (n checkpoints), saves <workdir>/opt_<n>.npz
     python sofasim.py <out.npz>                everything (runs the optimiser runs that are missing)"""
@@ -601,7 +601,7 @@ def optimise(n, work, r=R_SUB, M=M_OPT, max_rounds=60, min_gain=1e-12):
     return np.array(paths), np.array(areas)
 
 
-# ---------------------------------------------------------------- Gerver's sofa, from Romik's closed form
+# ---------------------------------------------------------------- Gerver's sofa, from Romik's formulas
 
 # Romik (2018), Table 1: Gerver's rotation path is x_j(t) = R_t v_j(t) + kappa_j on five phases split at phi, theta,
 # pi/2 - theta, pi/2 - phi, with v_j from the general solutions (SOL1)-(SOL5) of the six ODEs.
